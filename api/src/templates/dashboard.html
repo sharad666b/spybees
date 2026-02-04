@@ -1,0 +1,1119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Meta refresh disabled - using live polling instead -->
+    <!-- <meta http-equiv="refresh" content="5"> -->
+    <title>HexaVault Dashboard</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+            background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%);
+            color: #e2e8f0;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 1600px;
+            margin: 0 auto;
+            padding: 32px 40px;
+        }
+
+        /* Header */
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 40px;
+            padding-bottom: 24px;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+        }
+
+        .logo-section {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .logo-icon {
+            width: 48px;
+            height: 48px;
+            background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            font-weight: 700;
+            color: white;
+        }
+
+        h1 {
+            font-size: 32px;
+            font-weight: 700;
+            color: #f8fafc;
+            letter-spacing: -0.5px;
+        }
+
+        .header-actions {
+            display: flex;
+            align-items: center;
+            gap: 24px;
+        }
+
+        .refresh-info {
+            font-size: 13px;
+            color: #64748b;
+            background: rgba(30, 41, 59, 0.8);
+            padding: 8px 16px;
+            border-radius: 8px;
+            border: 1px solid rgba(51, 65, 85, 0.5);
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 12px 24px;
+            font-size: 14px;
+            font-weight: 600;
+            border-radius: 10px;
+            border: none;
+            cursor: pointer;
+            text-decoration: none;
+            transition: all 0.2s ease;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #3b82f6, #2563eb);
+            color: #fff;
+            box-shadow: 0 4px 14px rgba(59, 130, 246, 0.4);
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(59, 130, 246, 0.5);
+        }
+
+        .btn-icon {
+            font-size: 18px;
+        }
+
+        /* Stats Grid */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 24px;
+            margin-bottom: 32px;
+        }
+
+        .card {
+            background: rgba(30, 41, 59, 0.6);
+            backdrop-filter: blur(10px);
+            border-radius: 16px;
+            padding: 28px;
+            border: 1px solid rgba(51, 65, 85, 0.5);
+            transition: all 0.3s ease;
+        }
+
+        .card:hover {
+            border-color: rgba(59, 130, 246, 0.3);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+        }
+
+        .card-header {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-size: 13px;
+            font-weight: 700;
+            color: #94a3b8;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            margin-bottom: 24px;
+            padding-bottom: 16px;
+            border-bottom: 1px solid rgba(51, 65, 85, 0.5);
+        }
+
+        .card-icon {
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+        }
+
+        .card-icon.worker { background: rgba(74, 222, 128, 0.15); }
+        .card-icon.queue { background: rgba(251, 191, 36, 0.15); }
+        .card-icon.summary { background: rgba(96, 165, 250, 0.15); }
+
+        .stat {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 14px 0;
+            border-bottom: 1px solid rgba(51, 65, 85, 0.3);
+        }
+
+        .stat:last-child { border-bottom: none; }
+
+        .stat-label {
+            color: #94a3b8;
+            font-size: 14px;
+            font-weight: 500;
+        }
+
+        .stat-value {
+            font-weight: 700;
+            font-size: 15px;
+            font-family: 'SF Mono', 'Fira Code', monospace;
+        }
+
+        .status-healthy { color: #4ade80; }
+        .status-unavailable { color: #f87171; }
+        .status-pending, .status-queued { color: #fbbf24; }
+        .status-running { color: #60a5fa; }
+        .status-completed { color: #4ade80; }
+        .status-failed { color: #f87171; }
+        .status-cancelled { color: #94a3b8; }
+
+        /* Scans Table Card */
+        .scans-card {
+            background: rgba(30, 41, 59, 0.6);
+            backdrop-filter: blur(10px);
+            border-radius: 16px;
+            border: 1px solid rgba(51, 65, 85, 0.5);
+            overflow: hidden;
+        }
+
+        .scans-card .card-header {
+            margin: 0;
+            padding: 24px 28px;
+            border-bottom: 1px solid rgba(51, 65, 85, 0.5);
+            border-radius: 0;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 14px;
+        }
+
+        th {
+            text-align: left;
+            padding: 16px 20px;
+            background: rgba(15, 23, 42, 0.5);
+            color: #64748b;
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 11px;
+            letter-spacing: 0.08em;
+        }
+
+        th:first-child { padding-left: 28px; }
+        th:last-child { padding-right: 28px; }
+
+        td {
+            padding: 18px 20px;
+            border-bottom: 1px solid rgba(51, 65, 85, 0.3);
+            vertical-align: middle;
+        }
+
+        td:first-child { padding-left: 28px; }
+        td:last-child { padding-right: 28px; }
+
+        tbody tr {
+            transition: background 0.2s ease;
+        }
+
+        tbody tr:hover {
+            background: rgba(51, 65, 85, 0.3);
+        }
+
+        tbody tr:last-child td {
+            border-bottom: none;
+        }
+
+        .badge {
+            display: inline-flex;
+            align-items: center;
+            padding: 6px 12px;
+            border-radius: 6px;
+            font-size: 12px;
+            font-weight: 600;
+            text-transform: capitalize;
+        }
+
+        .badge-queued { background: rgba(251, 191, 36, 0.15); color: #fbbf24; }
+        .badge-running { background: rgba(96, 165, 250, 0.15); color: #60a5fa; }
+        .badge-completed { background: rgba(74, 222, 128, 0.15); color: #4ade80; }
+        .badge-completed_with_errors { background: rgba(251, 146, 60, 0.15); color: #fb923c; }
+        .badge-completed_with_timeouts { background: rgba(251, 146, 60, 0.15); color: #fb923c; }
+        .badge-failed { background: rgba(248, 113, 113, 0.15); color: #f87171; }
+        .badge-cancelled { background: rgba(148, 163, 184, 0.15); color: #94a3b8; }
+
+        .scan-id {
+            font-family: 'SF Mono', 'Fira Code', monospace;
+            font-size: 13px;
+            color: #60a5fa;
+            background: rgba(96, 165, 250, 0.1);
+            padding: 4px 8px;
+            border-radius: 4px;
+        }
+
+        .scan-name {
+            font-weight: 600;
+            color: #f1f5f9;
+        }
+
+        .scan-type {
+            color: #94a3b8;
+            text-transform: capitalize;
+        }
+
+        .progress-bar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .progress-track {
+            flex: 1;
+            height: 6px;
+            background: rgba(51, 65, 85, 0.5);
+            border-radius: 3px;
+            overflow: hidden;
+            min-width: 80px;
+        }
+
+        .progress-fill {
+            height: 100%;
+            border-radius: 3px;
+            transition: width 0.3s ease;
+        }
+
+        .progress-fill.success { background: linear-gradient(90deg, #4ade80, #22c55e); }
+        .progress-fill.mixed { background: linear-gradient(90deg, #fbbf24, #f59e0b); }
+
+        .progress-text {
+            font-size: 12px;
+            color: #64748b;
+            min-width: 70px;
+            text-align: right;
+            font-family: 'SF Mono', 'Fira Code', monospace;
+        }
+
+        .timestamp {
+            font-size: 13px;
+            color: #64748b;
+            font-family: 'SF Mono', 'Fira Code', monospace;
+        }
+
+        .view-link {
+            display: inline-flex;
+            align-items: center;
+            padding: 6px 14px;
+            font-size: 12px;
+            font-weight: 600;
+            border-radius: 6px;
+            background: rgba(96, 165, 250, 0.15);
+            color: #60a5fa;
+            text-decoration: none;
+            transition: all 0.2s ease;
+        }
+
+        .view-link:hover {
+            background: rgba(96, 165, 250, 0.25);
+        }
+
+        .cancel-btn {
+            display: inline-flex;
+            align-items: center;
+            padding: 6px 14px;
+            font-size: 12px;
+            font-weight: 600;
+            border-radius: 6px;
+            background: rgba(248, 113, 113, 0.15);
+            color: #f87171;
+            text-decoration: none;
+            border: none;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .cancel-btn:hover {
+            background: rgba(248, 113, 113, 0.25);
+        }
+
+        .cancel-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .findings-link {
+            display: inline-flex;
+            align-items: center;
+            padding: 6px 14px;
+            font-size: 12px;
+            font-weight: 600;
+            border-radius: 6px;
+            background: rgba(74, 222, 128, 0.15);
+            color: #4ade80;
+            text-decoration: none;
+            transition: all 0.2s ease;
+        }
+
+        .findings-link:hover {
+            background: rgba(74, 222, 128, 0.25);
+        }
+
+        .delete-btn {
+            display: inline-flex;
+            align-items: center;
+            padding: 6px 14px;
+            font-size: 12px;
+            font-weight: 600;
+            border-radius: 6px;
+            background: rgba(127, 29, 29, 0.15);
+            color: #dc2626;
+            text-decoration: none;
+            border: none;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .delete-btn:hover {
+            background: rgba(127, 29, 29, 0.3);
+        }
+
+        .action-group {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 80px 40px;
+            color: #64748b;
+        }
+
+        .empty-state-icon {
+            font-size: 48px;
+            margin-bottom: 16px;
+            opacity: 0.5;
+        }
+
+        .empty-state-text {
+            font-size: 16px;
+            margin-bottom: 24px;
+        }
+
+        .empty-state a {
+            color: #60a5fa;
+            text-decoration: none;
+            font-weight: 600;
+        }
+
+        .empty-state a:hover {
+            text-decoration: underline;
+        }
+
+        /* Summary big numbers */
+        .summary-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 16px;
+        }
+
+        .summary-item {
+            background: rgba(15, 23, 42, 0.4);
+            border-radius: 12px;
+            padding: 16px;
+            text-align: center;
+        }
+
+        .summary-number {
+            font-size: 28px;
+            font-weight: 800;
+            font-family: 'SF Mono', 'Fira Code', monospace;
+            margin-bottom: 4px;
+        }
+
+        .summary-label {
+            font-size: 11px;
+            color: #64748b;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .summary-item.total .summary-number { color: #f1f5f9; }
+        .summary-item.running .summary-number { color: #60a5fa; }
+        .summary-item.completed .summary-number { color: #4ade80; }
+        .summary-item.failed .summary-number { color: #f87171; }
+
+        /* Queue list compact */
+        .queue-list {
+            max-height: 280px;
+            overflow-y: auto;
+        }
+
+        .queue-list::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .queue-list::-webkit-scrollbar-track {
+            background: rgba(51, 65, 85, 0.3);
+            border-radius: 3px;
+        }
+
+        .queue-list::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.3);
+            border-radius: 3px;
+        }
+
+        .queue-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 0;
+            border-bottom: 1px solid rgba(51, 65, 85, 0.3);
+        }
+
+        .queue-item:last-child { border-bottom: none; }
+
+        .queue-name {
+            font-size: 13px;
+            color: #94a3b8;
+            font-family: 'SF Mono', 'Fira Code', monospace;
+        }
+
+        .queue-count {
+            font-size: 13px;
+            font-weight: 600;
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-family: 'SF Mono', 'Fira Code', monospace;
+        }
+
+        .queue-count.has-items {
+            background: rgba(251, 191, 36, 0.15);
+            color: #fbbf24;
+        }
+
+        .queue-count.empty {
+            background: rgba(51, 65, 85, 0.3);
+            color: #64748b;
+        }
+
+        .queue-total {
+            margin-top: 16px;
+            padding-top: 16px;
+            border-top: 1px solid rgba(51, 65, 85, 0.5);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .queue-total-label {
+            font-size: 14px;
+            font-weight: 600;
+            color: #f1f5f9;
+        }
+
+        .queue-total-value {
+            font-size: 20px;
+            font-weight: 800;
+            color: #fbbf24;
+            font-family: 'SF Mono', 'Fira Code', monospace;
+        }
+
+        /* Tool Timeline */
+        .tool-timeline {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            padding: 6px 0;
+        }
+
+        .tool-item-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 11px;
+            font-weight: 500;
+            font-family: 'SF Mono', 'Fira Code', monospace;
+            white-space: nowrap;
+        }
+
+        .tool-item-badge.completed {
+            background: rgba(74, 222, 128, 0.15);
+            color: #4ade80;
+        }
+
+        .tool-item-badge.running {
+            background: rgba(96, 165, 250, 0.15);
+            color: #60a5fa;
+        }
+
+        .tool-item-badge.queued {
+            background: rgba(148, 163, 184, 0.15);
+            color: #94a3b8;
+        }
+
+        .tool-icon {
+            font-size: 10px;
+        }
+
+        @media (max-width: 1200px) {
+            .stats-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <div class="logo-section">
+                <div class="logo-icon">H</div>
+                <h1>HexaVault Dashboard</h1>
+            </div>
+            <div class="header-actions">
+                <a href="/dashboard/scans/new" class="btn btn-primary">
+                    <span class="btn-icon">+</span>
+                    Create Scan
+                </a>
+                <div class="refresh-info">
+                    Auto-refresh: 5s | {{ last_updated }}
+                </div>
+            </div>
+        </header>
+
+        <div class="stats-grid">
+            <!-- Worker Status -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-icon worker">W</div>
+                    Worker Status
+                </div>
+                {% if worker_status.available %}
+                <div class="stat">
+                    <span class="stat-label">Status</span>
+                    <span class="stat-value status-healthy">Healthy</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-label">Worker ID</span>
+                    <span class="stat-value">{{ worker_status.worker_id }}</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-label">Completed</span>
+                    <span class="stat-value status-completed">{{ worker_status.jobs.get('completed', 0) }}</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-label">Running</span>
+                    <span class="stat-value status-running">{{ worker_status.jobs.get('running', 0) }}</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-label">Failed</span>
+                    <span class="stat-value status-failed">{{ worker_status.jobs.get('failed', 0) }}</span>
+                </div>
+                {% else %}
+                <div class="stat">
+                    <span class="stat-label">Status</span>
+                    <span class="stat-value status-unavailable">Unavailable</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-label">Error</span>
+                    <span class="stat-value" style="font-size: 12px; color: #f87171;">{{ worker_status.error }}</span>
+                </div>
+                {% endif %}
+            </div>
+
+            <!-- Queue Status -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-icon queue">Q</div>
+                    Queue Status
+                </div>
+                {% if queue_status.available %}
+                <div class="queue-list">
+                    {% for queue in queue_status.queues %}
+                    <div class="queue-item">
+                        <span class="queue-name">{{ queue.name }}</span>
+                        <span class="queue-count {% if queue.length > 0 %}has-items{% else %}empty{% endif %}">
+                            {{ queue.length }}
+                        </span>
+                    </div>
+                    {% endfor %}
+                </div>
+                <div class="queue-total">
+                    <span class="queue-total-label">Total Pending</span>
+                    <span class="queue-total-value">{{ queue_status.total_pending }}</span>
+                </div>
+                {% else %}
+                <div class="stat">
+                    <span class="stat-label">Status</span>
+                    <span class="stat-value status-unavailable">Unavailable</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-label">Error</span>
+                    <span class="stat-value" style="font-size: 12px; color: #f87171;">{{ queue_status.error }}</span>
+                </div>
+                {% endif %}
+            </div>
+
+            <!-- Summary -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-icon summary">S</div>
+                    Scan Summary
+                </div>
+                <div class="summary-grid">
+                    <div class="summary-item total">
+                        <div class="summary-number">{{ summary.total_scans }}</div>
+                        <div class="summary-label">Total</div>
+                    </div>
+                    <div class="summary-item running">
+                        <div class="summary-number">{{ summary.running }}</div>
+                        <div class="summary-label">Running</div>
+                    </div>
+                    <div class="summary-item completed">
+                        <div class="summary-number">{{ summary.completed }}</div>
+                        <div class="summary-label">Completed</div>
+                    </div>
+                    <div class="summary-item failed">
+                        <div class="summary-number">{{ summary.failed }}</div>
+                        <div class="summary-label">Failed</div>
+                    </div>
+                </div>
+                <div class="stat" style="margin-top: 16px;">
+                    <span class="stat-label">Queued</span>
+                    <span class="stat-value status-queued">{{ summary.queued }}</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-label">Cancelled</span>
+                    <span class="stat-value status-cancelled">{{ summary.cancelled }}</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Recent Scans Table -->
+        <div class="scans-card">
+            <div class="card-header">
+                <div class="card-icon summary">R</div>
+                Recent Scans
+            </div>
+            {% if scans %}
+            <table>
+                <thead>
+                    <tr>
+                        <th>Scan ID</th>
+                        <th>Name</th>
+                        <th>Type</th>
+                        <th>Status</th>
+                        <th>Targets</th>
+                        <th>Jobs</th>
+                        <th>Progress</th>
+                        <th>Created</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for scan in scans %}
+                    <tr data-scan-id="{{ scan.scan_id }}" data-scan-status="{{ scan.status }}" data-scan-type="{{ scan.scan_type }}" data-total-jobs="{{ scan.total_jobs }}">
+                        <td><span class="scan-id">{{ scan.scan_id[:8] }}</span></td>
+                        <td><span class="scan-name">{{ scan.name or '-' }}</span></td>
+                        <td><span class="scan-type">{{ scan.scan_type }}</span></td>
+                        <td>
+                            <span class="badge badge-{{ scan.status }}">
+                                {{ scan.status | replace('_', ' ') }}
+                            </span>
+                        </td>
+                        <td>{{ scan.targets|length }}</td>
+                        <td>{{ scan.total_jobs }}</td>
+                        <td>
+                            <div class="progress-bar">
+                                <div class="progress-track">
+                                    {% set progress = (scan.completed_jobs / scan.total_jobs * 100) if scan.total_jobs > 0 else 0 %}
+                                    <div class="progress-fill {% if scan.failed_jobs > 0 %}mixed{% else %}success{% endif %}"
+                                         style="width: {{ progress }}%"></div>
+                                </div>
+                                <span class="progress-text">
+                                    <span class="status-completed">{{ scan.completed_jobs }}</span>/<span class="status-failed">{{ scan.failed_jobs }}</span>/{{ scan.total_jobs }}
+                                </span>
+                            </div>
+                            <div class="running-tools" style="font-size: 11px; color: #64748b; margin-top: 4px; display: none;">
+                                <span class="tools-label">Running: </span><span class="tools-list">-</span>
+                            </div>
+                            <div class="tool-timeline" style="display: none; margin-top: 8px; font-size: 11px;">
+                                <!-- Tool timeline will be populated by JavaScript -->
+                            </div>
+                        </td>
+                        <td><span class="timestamp">{{ scan.created_at }}</span></td>
+                        <td>
+                            <div class="action-group">
+                                <a href="/dashboard/scans/{{ scan.scan_id }}" class="view-link">View</a>
+                                {% if scan.status in ['queued', 'running'] %}
+                                <button class="cancel-btn" onclick="cancelScan('{{ scan.scan_id }}', '{{ scan.name or 'Unnamed' }}')">Cancel</button>
+                                {% endif %}
+                                {% if scan.status in ['completed', 'completed_with_errors', 'completed_with_timeouts'] %}
+                                <a href="/dashboard/scans/{{ scan.scan_id }}/findings" class="findings-link">Findings</a>
+                                {% endif %}
+                                {% if scan.status != 'running' %}
+                                <button class="delete-btn" onclick="deleteScan('{{ scan.scan_id }}', '{{ scan.name or 'Unnamed' }}')">Delete</button>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <div class="empty-state">
+                <div class="empty-state-icon">📡</div>
+                <div class="empty-state-text">No scans yet</div>
+                <a href="/dashboard/scans/new" class="btn btn-primary">
+                    <span class="btn-icon">+</span>
+                    Create Your First Scan
+                </a>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <script>
+    async function cancelScan(scanId, scanName) {
+        if (!confirm(`Are you sure you want to cancel scan "${scanName}"?\n\nThis will stop all pending jobs.`)) {
+            return;
+        }
+
+        try {
+            const response = await fetch(`/api/v1/scans/${scanId}/cancel`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+            });
+
+            if (response.ok) {
+                const data = await response.json();
+                alert(`Scan cancelled.\nJobs cancelled: ${data.jobs_cancelled}\nJobs already completed: ${data.jobs_already_terminal}`);
+                window.location.reload();
+            } else if (response.status === 409) {
+                alert('This scan has already completed and cannot be cancelled.');
+            } else {
+                const error = await response.json();
+                alert(`Failed to cancel scan: ${error.detail || 'Unknown error'}`);
+            }
+        } catch (err) {
+            alert(`Error cancelling scan: ${err.message}`);
+        }
+    }
+
+    async function deleteScan(scanId, scanName) {
+        if (!confirm(`Are you sure you want to DELETE scan "${scanName}"?\n\nThis will permanently remove the scan, all jobs, and all findings. This action cannot be undone.`)) {
+            return;
+        }
+
+        try {
+            const response = await fetch(`/api/v1/scans/${scanId}`, {
+                method: 'DELETE',
+            });
+
+            if (response.status === 204) {
+                window.location.reload();
+            } else if (response.status === 409) {
+                alert('Cannot delete: scan is currently running.');
+            } else if (response.status === 404) {
+                alert('Scan not found. It may have already been deleted.');
+                window.location.reload();
+            } else {
+                const error = await response.json();
+                alert(`Failed to delete scan: ${error.detail || 'Unknown error'}`);
+            }
+        } catch (err) {
+            alert(`Error deleting scan: ${err.message}`);
+        }
+    }
+
+    // ============================================================
+    // Live Progress Polling
+    // ============================================================
+
+    // Store active polling intervals by scan_id
+    const pollingIntervals = new Map();
+
+    // Tool mapping (must match backend SCAN_TYPE_TOOLS)
+    const SCAN_TYPE_TOOLS = {
+        'quick': ['nmap', 'whatweb'],
+        'standard': ['nmap', 'dirsearch', 'whatweb', 'nikto', 'subfinder'],
+        'full': ['nmap', 'dirsearch', 'whatweb', 'nikto', 'nuclei', 'openvas', 'wayback', 'subfinder', 'jsscan']
+    };
+
+    /**
+     * Get list of tools for a scan based on scan_type
+     */
+    function getToolsForScan(row) {
+        const scanType = row.dataset.scanType;
+        const totalJobs = parseInt(row.dataset.totalJobs || '0', 10);
+
+        // For preset scan types, use mapping
+        if (SCAN_TYPE_TOOLS[scanType]) {
+            return SCAN_TYPE_TOOLS[scanType];
+        }
+
+        // For custom scans, we need to derive tools from jobs
+        // Since we don't have per-tool data, estimate based on total jobs
+        // Assume one target (common case) - tools = total_jobs
+        if (scanType === 'custom') {
+            // We can't know exact tools for custom scans without API call
+            // Return empty array - timeline won't show for custom (or show generic info)
+            return [];
+        }
+
+        return [];
+    }
+
+    /**
+     * Fetch progress data for a single scan
+     */
+    async function fetchScanProgress(scanId) {
+        try {
+            const response = await fetch(`/api/v1/scans/${scanId}/progress`);
+            if (!response.ok) {
+                console.error(`Failed to fetch progress for scan ${scanId}: ${response.status}`);
+                return null;
+            }
+            return await response.json();
+        } catch (err) {
+            console.error(`Error fetching progress for scan ${scanId}:`, err);
+            return null;
+        }
+    }
+
+    /**
+     * Render tool timeline badges
+     */
+    function renderToolTimeline(row, progressData) {
+        const timelineDiv = row.querySelector('.tool-timeline');
+        if (!timelineDiv) return;
+
+        // Hide timeline for terminal states
+        const terminalStates = ['completed', 'completed_with_errors', 'completed_with_timeouts', 'failed', 'cancelled'];
+        if (terminalStates.includes(progressData.scan_status)) {
+            timelineDiv.style.display = 'none';
+            return;
+        }
+
+        const tools = getToolsForScan(row);
+
+        // If no tools (custom scan), show running tools only
+        if (tools.length === 0) {
+            if (progressData.running_tools && progressData.running_tools.length > 0) {
+                timelineDiv.innerHTML = progressData.running_tools.map(tool => `
+                    <span class="tool-item-badge running">
+                        <span class="tool-icon">▶</span>${tool}
+                    </span>
+                `).join('');
+                timelineDiv.style.display = 'flex';
+            } else {
+                timelineDiv.style.display = 'none';
+            }
+            return;
+        }
+
+        // Categorize tools based on progress data
+        const runningTools = new Set(progressData.running_tools || []);
+        const totalJobs = progressData.total_jobs;
+        const completedJobs = progressData.completed_jobs;
+
+        // Estimate: assume jobs processed sequentially per target
+        // For simplicity, assume equal distribution
+        const progressRatio = totalJobs > 0 ? completedJobs / totalJobs : 0;
+        const estimatedCompletedTools = Math.floor(tools.length * progressRatio);
+
+        // Build timeline HTML
+        const timelineHTML = tools.map((tool, index) => {
+            let state, icon;
+
+            if (runningTools.has(tool)) {
+                // Currently running
+                state = 'running';
+                icon = '▶';
+            } else if (index < estimatedCompletedTools) {
+                // Likely completed (heuristic based on progress)
+                state = 'completed';
+                icon = '✔';
+            } else {
+                // Queued
+                state = 'queued';
+                icon = '⏳';
+            }
+
+            return `
+                <span class="tool-item-badge ${state}">
+                    <span class="tool-icon">${icon}</span>${tool}
+                </span>
+            `;
+        }).join('');
+
+        timelineDiv.innerHTML = timelineHTML;
+        timelineDiv.style.display = 'flex';
+    }
+
+    /**
+     * Update UI elements for a scan row based on progress data
+     */
+    function updateScanUI(scanId, progressData) {
+        const row = document.querySelector(`tr[data-scan-id="${scanId}"]`);
+        if (!row) {
+            console.warn(`Row not found for scan ${scanId}`);
+            return;
+        }
+
+        // Update progress bar width
+        const progressFill = row.querySelector('.progress-fill');
+        if (progressFill) {
+            progressFill.style.width = `${progressData.progress_percent}%`;
+        }
+
+        // Update progress text (completed_jobs / total_jobs)
+        const progressText = row.querySelector('.progress-text');
+        if (progressText) {
+            // Calculate failed jobs from jobs_by_status
+            const failedJobs = (progressData.jobs_by_status.failed || 0) +
+                              (progressData.jobs_by_status.timeout || 0) +
+                              (progressData.jobs_by_status.cancelled || 0);
+
+            progressText.innerHTML = `
+                <span class="status-completed">${progressData.completed_jobs}</span>/<span class="status-failed">${failedJobs}</span>/${progressData.total_jobs}
+            `;
+        }
+
+        // Update running tools display
+        const runningToolsDiv = row.querySelector('.running-tools');
+        const toolsList = row.querySelector('.tools-list');
+
+        if (runningToolsDiv && toolsList) {
+            if (progressData.running_tools && progressData.running_tools.length > 0) {
+                toolsList.textContent = progressData.running_tools.join(', ');
+                runningToolsDiv.style.display = 'block';
+            } else {
+                toolsList.textContent = 'Idle';
+                runningToolsDiv.style.display = 'block';
+            }
+        }
+
+        // Render tool timeline
+        renderToolTimeline(row, progressData);
+
+        // Update scan status attribute if changed
+        if (progressData.scan_status !== row.dataset.scanStatus) {
+            row.dataset.scanStatus = progressData.scan_status;
+
+            // Update status badge
+            const statusBadge = row.querySelector('.badge');
+            if (statusBadge) {
+                statusBadge.className = `badge badge-${progressData.scan_status}`;
+                statusBadge.textContent = progressData.scan_status.replace(/_/g, ' ');
+            }
+
+            // If scan reached terminal state, stop polling
+            const terminalStates = ['completed', 'completed_with_errors', 'completed_with_timeouts', 'failed', 'cancelled'];
+            if (terminalStates.includes(progressData.scan_status)) {
+                stopPolling(scanId);
+
+                // Hide running tools for completed scans
+                if (runningToolsDiv) {
+                    runningToolsDiv.style.display = 'none';
+                }
+            }
+        }
+    }
+
+    /**
+     * Start polling for a specific scan
+     */
+    function startPolling(scanId) {
+        // Don't start if already polling
+        if (pollingIntervals.has(scanId)) {
+            return;
+        }
+
+        console.log(`Starting polling for scan ${scanId}`);
+
+        // Poll immediately once
+        fetchScanProgress(scanId).then(data => {
+            if (data) {
+                updateScanUI(scanId, data);
+            }
+        });
+
+        // Then poll every 3 seconds
+        const intervalId = setInterval(async () => {
+            const data = await fetchScanProgress(scanId);
+            if (data) {
+                updateScanUI(scanId, data);
+            }
+        }, 3000);
+
+        pollingIntervals.set(scanId, intervalId);
+    }
+
+    /**
+     * Stop polling for a specific scan
+     */
+    function stopPolling(scanId) {
+        const intervalId = pollingIntervals.get(scanId);
+        if (intervalId) {
+            console.log(`Stopping polling for scan ${scanId}`);
+            clearInterval(intervalId);
+            pollingIntervals.delete(scanId);
+        }
+    }
+
+    /**
+     * Initialize polling for all running scans on page load
+     */
+    function initializePolling() {
+        // Find all scan rows with status="running"
+        const runningScans = document.querySelectorAll('tr[data-scan-status="running"]');
+
+        console.log(`Found ${runningScans.length} running scan(s), starting polling...`);
+
+        runningScans.forEach(row => {
+            const scanId = row.dataset.scanId;
+            if (scanId) {
+                startPolling(scanId);
+            }
+        });
+    }
+
+    /**
+     * Cleanup: Stop all polling when page is about to unload
+     */
+    window.addEventListener('beforeunload', () => {
+        pollingIntervals.forEach((intervalId, scanId) => {
+            clearInterval(intervalId);
+        });
+        pollingIntervals.clear();
+    });
+
+    // Start polling when page loads
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initializePolling);
+    } else {
+        // DOM already loaded
+        initializePolling();
+    }
+    </script>
+</body>
+</html>
