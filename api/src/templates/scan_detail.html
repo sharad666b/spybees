@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Scan Details - HexaVault</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+            background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%);
+            color: #e2e8f0;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 1600px;
+            margin: 0 auto;
+            padding: 32px 40px;
+        }
+
+        /* Header */
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 32px;
+            padding-bottom: 24px;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+        }
+
+        .header-left {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .back-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 20px;
+            font-size: 14px;
+            font-weight: 600;
+            border-radius: 8px;
+            border: 1px solid rgba(148, 163, 184, 0.3);
+            background: rgba(30, 41, 59, 0.6);
+            color: #e2e8f0;
+            text-decoration: none;
+            transition: all 0.2s ease;
+        }
+
+        .back-btn:hover {
+            background: rgba(51, 65, 85, 0.6);
+            border-color: rgba(148, 163, 184, 0.5);
+        }
+
+        .cancel-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 20px;
+            font-size: 14px;
+            font-weight: 600;
+            border-radius: 8px;
+            border: none;
+            background: rgba(248, 113, 113, 0.2);
+            color: #f87171;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .cancel-btn:hover {
+            background: rgba(248, 113, 113, 0.3);
+        }
+
+        .findings-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 20px;
+            font-size: 14px;
+            font-weight: 600;
+            border-radius: 8px;
+            border: none;
+            background: rgba(74, 222, 128, 0.2);
+            color: #4ade80;
+            cursor: pointer;
+            text-decoration: none;
+            transition: all 0.2s ease;
+        }
+
+        .findings-btn:hover {
+            background: rgba(74, 222, 128, 0.3);
+        }
+
+        .delete-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 20px;
+            font-size: 14px;
+            font-weight: 600;
+            border-radius: 8px;
+            border: none;
+            background: rgba(127, 29, 29, 0.2);
+            color: #dc2626;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .delete-btn:hover {
+            background: rgba(127, 29, 29, 0.3);
+        }
+
+        .header-actions {
+            display: flex;
+            gap: 12px;
+        }
+
+        h1 {
+            font-size: 28px;
+            font-weight: 700;
+            color: #f8fafc;
+        }
+
+        .scan-id-header {
+            font-size: 14px;
+            color: #64748b;
+            font-family: 'SF Mono', 'Fira Code', monospace;
+        }
+
+        /* Error State */
+        .error-banner {
+            background: rgba(127, 29, 29, 0.5);
+            border: 1px solid rgba(153, 27, 27, 0.5);
+            color: #fecaca;
+            padding: 16px 20px;
+            border-radius: 12px;
+            margin-bottom: 24px;
+        }
+
+        .not-found {
+            text-align: center;
+            padding: 80px 40px;
+            background: rgba(30, 41, 59, 0.6);
+            border-radius: 16px;
+            border: 1px solid rgba(51, 65, 85, 0.5);
+        }
+
+        .not-found-icon {
+            font-size: 64px;
+            margin-bottom: 16px;
+            opacity: 0.5;
+        }
+
+        .not-found h2 {
+            font-size: 24px;
+            color: #f1f5f9;
+            margin-bottom: 8px;
+        }
+
+        .not-found p {
+            color: #64748b;
+            margin-bottom: 24px;
+        }
+
+        /* Info Grid */
+        .info-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 24px;
+            margin-bottom: 32px;
+        }
+
+        .card {
+            background: rgba(30, 41, 59, 0.6);
+            backdrop-filter: blur(10px);
+            border-radius: 16px;
+            padding: 24px;
+            border: 1px solid rgba(51, 65, 85, 0.5);
+        }
+
+        .card-header {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-size: 13px;
+            font-weight: 700;
+            color: #94a3b8;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            margin-bottom: 20px;
+            padding-bottom: 12px;
+            border-bottom: 1px solid rgba(51, 65, 85, 0.5);
+        }
+
+        .card-icon {
+            width: 32px;
+            height: 32px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+            font-weight: 700;
+        }
+
+        .card-icon.info { background: rgba(96, 165, 250, 0.15); color: #60a5fa; }
+        .card-icon.findings { background: rgba(251, 191, 36, 0.15); color: #fbbf24; }
+
+        .info-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 0;
+            border-bottom: 1px solid rgba(51, 65, 85, 0.3);
+        }
+
+        .info-row:last-child { border-bottom: none; }
+
+        .info-label {
+            color: #94a3b8;
+            font-size: 14px;
+        }
+
+        .info-value {
+            font-weight: 600;
+            font-size: 14px;
+            color: #f1f5f9;
+        }
+
+        /* Status Badge */
+        .badge {
+            display: inline-flex;
+            align-items: center;
+            padding: 6px 12px;
+            border-radius: 6px;
+            font-size: 12px;
+            font-weight: 600;
+            text-transform: capitalize;
+        }
+
+        .badge-queued { background: rgba(251, 191, 36, 0.15); color: #fbbf24; }
+        .badge-running { background: rgba(96, 165, 250, 0.15); color: #60a5fa; }
+        .badge-assigned { background: rgba(147, 51, 234, 0.15); color: #a78bfa; }
+        .badge-completed { background: rgba(74, 222, 128, 0.15); color: #4ade80; }
+        .badge-completed_with_errors { background: rgba(251, 146, 60, 0.15); color: #fb923c; }
+        .badge-completed_with_timeouts { background: rgba(251, 146, 60, 0.15); color: #fb923c; }
+        .badge-failed { background: rgba(248, 113, 113, 0.15); color: #f87171; }
+        .badge-timeout { background: rgba(248, 113, 113, 0.15); color: #f87171; }
+        .badge-cancelled { background: rgba(148, 163, 184, 0.15); color: #94a3b8; }
+
+        /* Findings Summary */
+        .findings-grid {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 12px;
+        }
+
+        .finding-card {
+            background: rgba(15, 23, 42, 0.4);
+            border-radius: 10px;
+            padding: 16px;
+            text-align: center;
+        }
+
+        .finding-count {
+            font-size: 28px;
+            font-weight: 800;
+            font-family: 'SF Mono', 'Fira Code', monospace;
+            margin-bottom: 4px;
+        }
+
+        .finding-label {
+            font-size: 11px;
+            color: #64748b;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .finding-card.critical .finding-count { color: #dc2626; }
+        .finding-card.high .finding-count { color: #f87171; }
+        .finding-card.medium .finding-count { color: #fb923c; }
+        .finding-card.low .finding-count { color: #fbbf24; }
+        .finding-card.info .finding-count { color: #60a5fa; }
+
+        /* Jobs Table */
+        .jobs-card {
+            background: rgba(30, 41, 59, 0.6);
+            backdrop-filter: blur(10px);
+            border-radius: 16px;
+            border: 1px solid rgba(51, 65, 85, 0.5);
+            overflow: hidden;
+        }
+
+        .jobs-card .card-header {
+            margin: 0;
+            padding: 20px 24px;
+            border-bottom: 1px solid rgba(51, 65, 85, 0.5);
+            border-radius: 0;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 14px;
+        }
+
+        th {
+            text-align: left;
+            padding: 14px 16px;
+            background: rgba(15, 23, 42, 0.5);
+            color: #64748b;
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 11px;
+            letter-spacing: 0.08em;
+        }
+
+        th:first-child { padding-left: 24px; }
+        th:last-child { padding-right: 24px; }
+
+        td {
+            padding: 14px 16px;
+            border-bottom: 1px solid rgba(51, 65, 85, 0.3);
+            vertical-align: middle;
+        }
+
+        td:first-child { padding-left: 24px; }
+        td:last-child { padding-right: 24px; }
+
+        tbody tr {
+            transition: background 0.2s ease;
+        }
+
+        tbody tr:hover {
+            background: rgba(51, 65, 85, 0.3);
+        }
+
+        tbody tr:last-child td {
+            border-bottom: none;
+        }
+
+        .tool-name {
+            font-weight: 600;
+            color: #f1f5f9;
+            text-transform: capitalize;
+        }
+
+        .target-value {
+            font-family: 'SF Mono', 'Fira Code', monospace;
+            font-size: 13px;
+            color: #60a5fa;
+        }
+
+        .timestamp {
+            font-size: 12px;
+            color: #64748b;
+            font-family: 'SF Mono', 'Fira Code', monospace;
+        }
+
+        .error-message {
+            font-size: 12px;
+            color: #f87171;
+            max-width: 200px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .empty-jobs {
+            text-align: center;
+            padding: 40px;
+            color: #64748b;
+        }
+
+        /* Targets List */
+        .targets-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 8px;
+        }
+
+        .target-tag {
+            background: rgba(96, 165, 250, 0.1);
+            color: #60a5fa;
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-family: 'SF Mono', 'Fira Code', monospace;
+        }
+
+        @media (max-width: 900px) {
+            .info-grid {
+                grid-template-columns: 1fr;
+            }
+            .findings-grid {
+                grid-template-columns: repeat(3, 1fr);
+            }
+        }
+
+        @media (max-width: 600px) {
+            .findings-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <div class="header-left">
+                <a href="/dashboard" class="back-btn">
+                    <span>&larr;</span> Back to Dashboard
+                </a>
+                {% if scan %}
+                <div>
+                    <h1>{{ scan.name or 'Unnamed Scan' }}</h1>
+                    <div class="scan-id-header">ID: {{ scan.scan_id }}</div>
+                </div>
+                {% else %}
+                <h1>Scan Details</h1>
+                {% endif %}
+            </div>
+            {% if scan %}
+            <div class="header-actions">
+                {% if scan.status in ['completed', 'completed_with_errors', 'completed_with_timeouts', 'cancelled'] %}
+                <a href="/dashboard/scans/{{ scan.scan_id }}/findings" class="findings-btn">
+                    View Findings
+                </a>
+                {% endif %}
+                {% if scan.status in ['queued', 'running'] %}
+                <button class="cancel-btn" onclick="cancelScan('{{ scan.scan_id }}', '{{ scan.name or 'Unnamed' }}')">
+                    Cancel Scan
+                </button>
+                {% endif %}
+                {% if scan.status != 'running' %}
+                <button class="delete-btn" onclick="deleteScan('{{ scan.scan_id }}', '{{ scan.name or 'Unnamed' }}')">
+                    Delete Scan
+                </button>
+                {% endif %}
+            </div>
+            {% endif %}
+        </header>
+
+        {% if error %}
+        <div class="error-banner">
+            {{ error }}
+        </div>
+        {% endif %}
+
+        {% if not scan %}
+        <div class="not-found">
+            <div class="not-found-icon">🔍</div>
+            <h2>Scan Not Found</h2>
+            <p>The scan you're looking for doesn't exist or has been deleted.</p>
+            <a href="/dashboard" class="back-btn">Return to Dashboard</a>
+        </div>
+        {% else %}
+
+        <div class="info-grid">
+            <!-- Scan Information -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-icon info">i</div>
+                    Scan Information
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Status</span>
+                    <span class="badge badge-{{ scan.status }}">
+                        {{ scan.status | replace('_', ' ') }}
+                    </span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Type</span>
+                    <span class="info-value" style="text-transform: capitalize;">{{ scan.scan_type }}</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Created</span>
+                    <span class="info-value timestamp">{{ scan.created_at_formatted or '-' }}</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Started</span>
+                    <span class="info-value timestamp">{{ scan.started_at_formatted or '-' }}</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Completed</span>
+                    <span class="info-value timestamp">{{ scan.completed_at_formatted or '-' }}</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Total Jobs</span>
+                    <span class="info-value">{{ scan.total_jobs }}</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Progress</span>
+                    <span class="info-value">
+                        <span style="color: #4ade80;">{{ scan.completed_jobs }}</span> /
+                        <span style="color: #f87171;">{{ scan.failed_jobs }}</span> /
+                        {{ scan.total_jobs }}
+                    </span>
+                </div>
+            </div>
+
+            <!-- Targets -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-icon info">T</div>
+                    Targets ({{ scan.targets | length }})
+                </div>
+                <div class="targets-list">
+                    {% for target in scan.targets %}
+                    <span class="target-tag">{{ target }}</span>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <!-- Findings Summary -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-icon findings">F</div>
+                    Findings Summary
+                </div>
+                <div class="findings-grid">
+                    <div class="finding-card critical">
+                        <div class="finding-count">{{ findings_summary.critical }}</div>
+                        <div class="finding-label">Critical</div>
+                    </div>
+                    <div class="finding-card high">
+                        <div class="finding-count">{{ findings_summary.high }}</div>
+                        <div class="finding-label">High</div>
+                    </div>
+                    <div class="finding-card medium">
+                        <div class="finding-count">{{ findings_summary.medium }}</div>
+                        <div class="finding-label">Medium</div>
+                    </div>
+                    <div class="finding-card low">
+                        <div class="finding-count">{{ findings_summary.low }}</div>
+                        <div class="finding-label">Low</div>
+                    </div>
+                    <div class="finding-card info">
+                        <div class="finding-count">{{ findings_summary.info }}</div>
+                        <div class="finding-label">Info</div>
+                    </div>
+                </div>
+                <div class="info-row" style="margin-top: 16px;">
+                    <span class="info-label">Total Findings</span>
+                    <span class="info-value">{{ findings_summary.total }}</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Jobs Table -->
+        <div class="jobs-card">
+            <div class="card-header">
+                <div class="card-icon info">J</div>
+                Jobs ({{ jobs | length }})
+            </div>
+            {% if jobs %}
+            <table>
+                <thead>
+                    <tr>
+                        <th>Tool</th>
+                        <th>Target</th>
+                        <th>Status</th>
+                        <th>Queued</th>
+                        <th>Started</th>
+                        <th>Completed</th>
+                        <th>Error</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for job in jobs %}
+                    <tr>
+                        <td><span class="tool-name">{{ job.tool }}</span></td>
+                        <td><span class="target-value">{{ job.target }}</span></td>
+                        <td>
+                            <span class="badge badge-{{ job.status }}">
+                                {{ job.status }}
+                            </span>
+                        </td>
+                        <td><span class="timestamp">{{ job.queued_at_formatted }}</span></td>
+                        <td><span class="timestamp">{{ job.started_at_formatted }}</span></td>
+                        <td><span class="timestamp">{{ job.completed_at_formatted }}</span></td>
+                        <td>
+                            {% if job.error_message %}
+                            <span class="error-message" title="{{ job.error_message }}">
+                                {{ job.error_message }}
+                            </span>
+                            {% else %}
+                            <span class="timestamp">-</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <div class="empty-jobs">
+                No jobs found for this scan.
+            </div>
+            {% endif %}
+        </div>
+
+        {% endif %}
+    </div>
+
+    <script>
+    async function cancelScan(scanId, scanName) {
+        if (!confirm(`Are you sure you want to cancel scan "${scanName}"?\n\nThis will stop all pending jobs. Running jobs will finish their current step.`)) {
+            return;
+        }
+
+        try {
+            const response = await fetch(`/api/v1/scans/${scanId}/cancel`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+            });
+
+            if (response.ok) {
+                const data = await response.json();
+                alert(`Scan cancelled successfully.\n\nJobs cancelled: ${data.jobs_cancelled}\nJobs already completed: ${data.jobs_already_terminal}`);
+                window.location.reload();
+            } else if (response.status === 409) {
+                alert('This scan has already completed and cannot be cancelled.');
+                window.location.reload();
+            } else {
+                const error = await response.json();
+                alert(`Failed to cancel scan: ${error.detail || 'Unknown error'}`);
+            }
+        } catch (err) {
+            alert(`Error cancelling scan: ${err.message}`);
+        }
+    }
+    </script>
+</body>
+</html>

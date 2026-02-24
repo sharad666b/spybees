@@ -1,6 +1,6 @@
 import os
 from datetime import datetime, timezone
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Union
 from pathlib import Path
 
 import httpx
@@ -232,22 +232,21 @@ async def create_scan_from_form(
     scan_type: str = Form(...),
     target_type: str = Form(...),
     target_value: str = Form(...),
-    tools: Optional[List[str]] = Form(None),
+    tools: Optional[Union[str, List[str]]] = Form(None),
 ):
     """Handle scan creation form submission."""
 
-    # Normalize tools parameter (HTML forms may send as list or string)
+    # Normalize tools parameter (HTML forms send single checkbox as string, multiple as list)
     normalized_tools = None
     if tools:
-        # If tools is a list, keep it
         if isinstance(tools, list):
-            normalized_tools = [t.strip() for t in tools if t.strip()]
-        # If tools is a string, split by comma
+            # Multiple checkboxes selected → already a list
+            normalized_tools = [t.strip() for t in tools if t and t.strip()]
         elif isinstance(tools, str):
-            normalized_tools = [t.strip() for t in tools.split(',') if t.strip()]
-        # Remove any empty strings
-        if normalized_tools:
-            normalized_tools = [t for t in normalized_tools if t]
+            # Single checkbox selected → wrap in list
+            tool = tools.strip()
+            if tool:
+                normalized_tools = [tool]
 
     form_data = {
         "scan_name": scan_name,

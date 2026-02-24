@@ -1,0 +1,253 @@
+version: "3.9"
+
+services:
+  gateway:
+    image: nginx:1.25-alpine
+    container_name: hexavault-gateway
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+    networks:
+      - hexavault-dmz
+    depends_on:
+      api:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+
+  api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    image: hexavault-api:latest
+    container_name: hexavault-api
+    restart: unless-stopped
+    environment:
+      - HEXAVAULT_ENV=${HEXAVAULT_ENV:-development}
+      - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      - REDIS_URL=redis://redis:6379/0
+      - MINIO_ENDPOINT=minio:9000
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}
+      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY}
+      - SECRET_KEY=${API_SECRET_KEY}
+      - CREDENTIAL_ENC_KEY=${CREDENTIAL_ENC_KEY}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - WORKERS=${API_WORKERS:-2}
+      - WORKER_HEALTH_URL=http://worker:8001/health
+    networks:
+      - hexavault-dmz
+      - hexavault-internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512M
+
+  worker:
+    build:
+      context: ./worker
+      dockerfile: Dockerfile
+    image: hexavault-worker:latest
+    container_name: hexavault-worker
+    restart: unless-stopped
+    environment:
+      - HEXAVAULT_ENV=${HEXAVAULT_ENV:-development}
+      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      - REDIS_URL=redis://redis:6379/0
+      - MINIO_ENDPOINT=minio:9000
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}
+      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY}
+      - WORKER_ID=worker-1
+      - WORKER_QUEUES=jobs:nmap,jobs:dirsearch,jobs:whatweb,jobs:nikto,jobs:nuclei,jobs:wayback,jobs:subfinder,jobs:jsscan,jobs:openvas
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - JOB_TIMEOUT=${JOB_TIMEOUT:-3600}
+      - CREDENTIAL_ENC_KEY=${CREDENTIAL_ENC_KEY}
+      # OpenVAS connection settings
+      - OPENVAS_HOST=openvas
+      - OPENVAS_PORT=9392
+      - OPENVAS_USER=${OPENVAS_USER:-admin}
+      - OPENVAS_PASSWORD=${OPENVAS_PASSWORD:-admin}
+    networks:
+      - hexavault-internal
+      - hexavault-scanners
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      # OpenVAS is optional - worker will retry if not ready
+      openvas:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 2G
+    cap_add:
+      - NET_RAW
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: hexavault-postgres
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB}
+      - PGDATA=/var/lib/postgresql/data/pgdata
+    volumes:
+      - hexavault-postgres-data:/var/lib/postgresql/data
+    networks:
+      - hexavault-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 2G
+
+  redis:
+    image: redis:7-alpine
+    container_name: hexavault-redis
+    restart: unless-stopped
+    command: >
+      redis-server
+      --maxmemory 256mb
+      --maxmemory-policy allkeys-lru
+      --appendonly yes
+      --appendfsync everysec
+    volumes:
+      - hexavault-redis-data:/data
+    networks:
+      - hexavault-internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+
+  minio:
+    image: minio/minio:latest
+    container_name: hexavault-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ACCESS_KEY}
+      - MINIO_ROOT_PASSWORD=${MINIO_SECRET_KEY}
+    volumes:
+      - hexavault-minio-data:/data
+    networks:
+      - hexavault-internal
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 1G
+
+  # ============================================================
+  # OpenVAS / Greenbone Vulnerability Scanner
+  # ============================================================
+  # Uses immauss/openvas for ARM64 compatibility (Mac M1/M2)
+  # Internal-only access via hexavault-scanners network
+  # Web UI available at localhost:9392 (development only)
+  # ============================================================
+  openvas:
+    image: immauss/openvas:latest
+    container_name: hexavault-openvas
+    restart: unless-stopped
+    environment:
+      # GVM admin credentials (for API access)
+      - USERNAME=${OPENVAS_USER:-admin}
+      - PASSWORD=${OPENVAS_PASSWORD:-admin}
+      # Skip initial NVT sync on startup (faster dev startup)
+      # Set to "true" in production for full vulnerability database
+      - SKIPSYNC=${OPENVAS_SKIPSYNC:-false}
+      # Enable remote access to GVM API
+      - GSAD_ADDRESS=0.0.0.0
+      - GSAD_PORT=9392
+    volumes:
+      # Persist vulnerability database and scan data
+      - hexavault-openvas-data:/data
+    networks:
+      - hexavault-scanners
+    # Health check: verify GSAD web interface is responding
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9392/ || exit 1"]
+      interval: 60s
+      timeout: 30s
+      retries: 5
+      # OpenVAS takes a long time to initialize (NVT sync, etc.)
+      start_period: 300s
+    deploy:
+      resources:
+        limits:
+          cpus: "4"
+          memory: 8G
+        reservations:
+          memory: 4G
+
+networks:
+  hexavault-dmz:
+    name: hexavault-dmz
+    driver: bridge
+
+  hexavault-internal:
+    name: hexavault-internal
+    driver: bridge
+
+  hexavault-scanners:
+    name: hexavault-scanners
+    driver: bridge
+
+volumes:
+  hexavault-postgres-data:
+    name: hexavault-postgres-data
+
+  hexavault-redis-data:
+    name: hexavault-redis-data
+
+  hexavault-minio-data:
+    name: hexavault-minio-data
+
+  hexavault-openvas-data:
+    name: hexavault-openvas-data

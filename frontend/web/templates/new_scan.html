@@ -1,0 +1,322 @@
+{% extends "base.html" %}
+
+{% block title %}New Scan - WebBox{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-lg-8 mx-auto">
+        <h1 class="mb-4"><i class="bi bi-plus-circle"></i> New Security Scan</h1>
+
+        <div class="card">
+            <div class="card-body p-4">
+                <form id="scanForm">
+                    <!-- Target URL -->
+                    <div class="mb-4">
+                        <label for="target" class="form-label">
+                            <i class="bi bi-globe"></i> Target URL *
+                        </label>
+                        <input type="url" class="form-control form-control-lg" id="target" name="target"
+                               placeholder="https://example.com" required>
+                        <div class="form-text">Enter the full URL including http:// or https://</div>
+                    </div>
+
+                    <!-- Scan Profile -->
+                    <div class="mb-4">
+                        <label class="form-label">
+                            <i class="bi bi-speedometer"></i> Scan Profile *
+                        </label>
+                        <div class="row">
+                            <div class="col-md-4 mb-2">
+                                <input type="radio" class="btn-check" name="profile" id="profile-quick" value="quick" checked>
+                                <label class="btn btn-outline-success w-100" for="profile-quick">
+                                    <i class="bi bi-lightning"></i> Quick
+                                    <br><small class="text-muted">~5 min</small>
+                                </label>
+                            </div>
+                            <div class="col-md-4 mb-2">
+                                <input type="radio" class="btn-check" name="profile" id="profile-standard" value="standard">
+                                <label class="btn btn-outline-primary w-100" for="profile-standard">
+                                    <i class="bi bi-check-circle"></i> Standard
+                                    <br><small class="text-muted">~30 min</small>
+                                </label>
+                            </div>
+                            <div class="col-md-4 mb-2">
+                                <input type="radio" class="btn-check" name="profile" id="profile-deep" value="deep">
+                                <label class="btn btn-outline-danger w-100" for="profile-deep">
+                                    <i class="bi bi-shield-exclamation"></i> Deep
+                                    <br><small class="text-muted">~60 min</small>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Modules Selection -->
+                    <div class="mb-4">
+                        <label class="form-label">
+                            <i class="bi bi-puzzle"></i> Scan Modules
+                        </label>
+                        <div class="form-text mb-2">Leave unselected to use default modules from profile</div>
+                        <div id="modulesContainer" class="row">
+                            <div class="col-12 text-center">
+                                <div class="spinner-border spinner-border-sm" role="status">
+                                    <span class="visually-hidden">Loading...</span>
+                                </div>
+                                Loading modules...
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Advanced Options -->
+                    <div class="accordion mb-4" id="advancedOptions">
+                        <div class="accordion-item">
+                            <h2 class="accordion-header">
+                                <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseAdvanced">
+                                    <i class="bi bi-gear"></i> Advanced Options
+                                </button>
+                            </h2>
+                            <div id="collapseAdvanced" class="accordion-collapse collapse" data-bs-parent="#advancedOptions">
+                                <div class="accordion-body">
+                                    <div class="mb-3">
+                                        <label for="cookie" class="form-label">Authentication Cookie</label>
+                                        <input type="text" class="form-control" id="cookie" name="cookie"
+                                               placeholder="session=abc123; token=xyz">
+                                    </div>
+                                    <div class="mb-3">
+                                        <label for="header" class="form-label">Custom Headers</label>
+                                        <textarea class="form-control" id="header" name="header" rows="2"
+                                                  placeholder="Authorization: Bearer token"></textarea>
+                                    </div>
+                                    <div class="mb-3">
+                                        <label for="proxy" class="form-label">Proxy URL</label>
+                                        <input type="text" class="form-control" id="proxy" name="proxy"
+                                               placeholder="http://127.0.0.1:8080">
+                                    </div>
+                                    <div class="row">
+                                        <div class="col-md-6 mb-3">
+                                            <label for="rate_limit" class="form-label">Rate Limit (req/sec)</label>
+                                            <input type="number" class="form-control" id="rate_limit" name="rate_limit"
+                                                   value="10" min="1" max="100">
+                                        </div>
+                                        <div class="col-md-6 mb-3">
+                                            <label for="threads" class="form-label">Threads</label>
+                                            <input type="number" class="form-control" id="threads" name="threads"
+                                                   value="10" min="1" max="50">
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Legal Warning -->
+                    <div class="alert alert-warning" role="alert">
+                        <i class="bi bi-exclamation-triangle"></i>
+                        <strong>Legal Warning:</strong> Only scan systems you have explicit authorization to test.
+                        Unauthorized scanning may be illegal in your jurisdiction.
+                    </div>
+
+                    <!-- Submit Buttons -->
+                    <div class="d-grid gap-2">
+                        <button type="submit" class="btn btn-gradient btn-lg">
+                            <i class="bi bi-play-fill"></i> Start Scan
+                        </button>
+                        <a href="/" class="btn btn-outline-secondary">
+                            <i class="bi bi-arrow-left"></i> Back to Dashboard
+                        </a>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Scan Progress Modal -->
+<div class="modal fade" id="scanProgressModal" tabindex="-1" data-bs-backdrop="static">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">
+                    <i class="bi bi-activity"></i> Scan in Progress
+                </h5>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <strong>Target:</strong> <span id="modalTarget"></span><br>
+                    <strong>Profile:</strong> <span id="modalProfile"></span><br>
+                    <strong>Scan ID:</strong> <code id="modalScanId"></code>
+                </div>
+
+                <div class="mb-3">
+                    <div class="progress" style="height: 25px;">
+                        <div class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar"
+                             style="width: 100%">Scanning...</div>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <h6>Live Log:</h6>
+                    <div class="log-container" id="liveLog">
+                        <div class="log-entry log-info">Initializing scan...</div>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <h6>Findings: <span id="findingsCount" class="badge bg-secondary">0</span></h6>
+                    <div id="findingsList"></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="goToDashboard()">
+                    <i class="bi bi-house"></i> Go to Dashboard
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    let socket;
+    let currentScanId;
+
+    // Load modules
+    fetch('/api/modules')
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                const container = document.getElementById('modulesContainer');
+                container.innerHTML = data.modules.map(module => `
+                    <div class="col-md-6 mb-2">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" value="${module.id}" id="module-${module.id}">
+                            <label class="form-check-label" for="module-${module.id}">
+                                <strong>${module.name}</strong>
+                                <span class="badge bg-${module.status === 'stable' ? 'success' : 'warning'} ms-1">${module.status}</span>
+                                <br><small class="text-muted">${module.description}</small>
+                            </label>
+                        </div>
+                    </div>
+                `).join('');
+            }
+        });
+
+    // Form submission
+    document.getElementById('scanForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+
+        const formData = new FormData(e.target);
+        const selectedModules = Array.from(document.querySelectorAll('input[type="checkbox"]:checked'))
+            .map(cb => cb.value);
+
+        const scanData = {
+            target: formData.get('target'),
+            profile: formData.get('profile'),
+            modules: selectedModules,
+            cookie: formData.get('cookie'),
+            proxy: formData.get('proxy'),
+            rate_limit: formData.get('rate_limit'),
+            threads: formData.get('threads')
+        };
+
+        try {
+            const response = await fetch('/api/scan/start', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(scanData)
+            });
+
+            const result = await response.json();
+
+            if (result.success) {
+                currentScanId = result.scan_id;
+                showScanProgress(scanData);
+                connectWebSocket();
+            } else {
+                alert('Error: ' + result.error);
+            }
+        } catch (error) {
+            alert('Error starting scan: ' + error.message);
+        }
+    });
+
+    function showScanProgress(scanData) {
+        document.getElementById('modalTarget').textContent = scanData.target;
+        document.getElementById('modalProfile').textContent = scanData.profile.toUpperCase();
+        document.getElementById('modalScanId').textContent = currentScanId;
+
+        const modal = new bootstrap.Modal(document.getElementById('scanProgressModal'));
+        modal.show();
+    }
+
+    function connectWebSocket() {
+        socket = io();
+
+        socket.on('connect', () => {
+            console.log('WebSocket connected');
+            socket.emit('subscribe_scan', {scan_id: currentScanId});
+        });
+
+        socket.on('scan_log', (data) => {
+            if (data.scan_id === currentScanId) {
+                addLogEntry(data.level, data.message);
+            }
+        });
+
+        socket.on('scan_finding', (data) => {
+            if (data.scan_id === currentScanId) {
+                addFinding(data);
+            }
+        });
+
+        socket.on('scan_completed', (data) => {
+            if (data.scan_id === currentScanId) {
+                addLogEntry('success', 'Scan completed! Total findings: ' + data.findings_count);
+            }
+        });
+
+        socket.on('scan_failed', (data) => {
+            if (data.scan_id === currentScanId) {
+                addLogEntry('error', 'Scan failed: ' + (data.error || 'Unknown error'));
+            }
+        });
+    }
+
+    function addLogEntry(level, message) {
+        const logContainer = document.getElementById('liveLog');
+        const entry = document.createElement('div');
+        entry.className = `log-entry log-${level}`;
+        entry.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+        logContainer.appendChild(entry);
+        logContainer.scrollTop = logContainer.scrollHeight;
+    }
+
+    function addFinding(finding) {
+        const findingsList = document.getElementById('findingsList');
+        const countBadge = document.getElementById('findingsCount');
+        const currentCount = parseInt(countBadge.textContent) + 1;
+        countBadge.textContent = currentCount;
+
+        const severityColors = {
+            critical: 'danger',
+            high: 'warning',
+            medium: 'info',
+            low: 'secondary',
+            info: 'light'
+        };
+
+        const findingDiv = document.createElement('div');
+        findingDiv.className = `alert alert-${severityColors[finding.severity]} alert-dismissible fade show`;
+        findingDiv.innerHTML = `
+            <strong><span class="badge bg-${severityColors[finding.severity]}">${finding.severity.toUpperCase()}</span> ${finding.title}</strong>
+            <br><small>${finding.description}</small>
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        `;
+        findingsList.insertBefore(findingDiv, findingsList.firstChild);
+    }
+
+    function goToDashboard() {
+        window.location.href = '/';
+    }
+</script>
+{% endblock %}

@@ -1,0 +1,112 @@
+# Multi-stage build for security tools container
+FROM kalilinux/kali-rolling as base
+
+# Set environment variables
+ENV DEBIAN_FRONTEND=noninteractive
+ENV GO111MODULE=on
+ENV GOPATH=/root/go
+ENV PATH=$PATH:/root/go/bin
+
+# Update and install base dependencies
+RUN apt-get update && apt-get install -y \
+    golang \
+    python3 \
+    python3-pip \
+    git \
+    curl \
+    wget \
+    unzip \
+    ca-certificates \
+    build-essential \
+    libssl-dev \
+    libffi-dev \
+    python3-dev \
+    nikto \
+    sqlmap \
+    nmap \
+    whatweb \
+    dnsutils \
+    jq \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Go-based tools
+RUN echo "Installing Go-based security tools..." && \
+    go install -v github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest && \
+    go install -v github.com/ffuf/ffuf/v2@latest && \
+    go install -v github.com/OJ/gobuster/v3@latest && \
+    go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest && \
+    go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest && \
+    go install -v github.com/projectdiscovery/katana/cmd/katana@latest && \
+    go install -v github.com/lc/gau/v2/cmd/gau@latest && \
+    go install -v github.com/tomnomnom/waybackurls@latest && \
+    go install -v github.com/evilsocket/dnssearch@latest && \
+    go install -v github.com/hahwul/dalfox/v2@latest && \
+    go install -v github.com/ferreiraklet/airixss@latest && \
+    go install -v github.com/hakluke/hakrawler@latest
+
+# Install feroxbuster (Rust-based)
+RUN wget -q https://github.com/epi052/feroxbuster/releases/latest/download/x86_64-linux-feroxbuster.zip -O /tmp/feroxbuster.zip && \
+    unzip /tmp/feroxbuster.zip -d /usr/local/bin/ && \
+    chmod +x /usr/local/bin/feroxbuster && \
+    rm /tmp/feroxbuster.zip
+
+# Install Python-based tools
+RUN pip3 install --no-cache-dir \
+    wfuzz \
+    arjun \
+    corscanner \
+    dirsearch \
+    xsstrike \
+    subjs \
+    shodan \
+    censys
+
+# Install testssl.sh
+RUN git clone --depth 1 https://github.com/drwetter/testssl.sh.git /opt/testssl.sh && \
+    ln -s /opt/testssl.sh/testssl.sh /usr/local/bin/testssl.sh
+
+# Install SSLyze
+RUN pip3 install --no-cache-dir sslyze
+
+# Install git-dumper
+RUN pip3 install --no-cache-dir git-dumper
+
+# Install LinkFinder
+RUN git clone https://github.com/GerbenJavado/LinkFinder.git /opt/LinkFinder && \
+    pip3 install --no-cache-dir -r /opt/LinkFinder/requirements.txt && \
+    chmod +x /opt/LinkFinder/linkfinder.py && \
+    ln -s /opt/LinkFinder/linkfinder.py /usr/local/bin/linkfinder
+
+# Install SecretFinder
+RUN git clone https://github.com/m4ll0k/SecretFinder.git /opt/SecretFinder && \
+    pip3 install --no-cache-dir -r /opt/SecretFinder/requirements.txt && \
+    chmod +x /opt/SecretFinder/SecretFinder.py && \
+    ln -s /opt/SecretFinder/SecretFinder.py /usr/local/bin/secretfinder
+
+# Install retire.js
+RUN curl -fsSL https://deb.nodesource.com/setup_lts.x | bash - && \
+    apt-get install -y nodejs && \
+    npm install -g retire && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
+
+# Install WPScan
+RUN gem install wpscan
+
+# Install Commix (Command Injection)
+RUN git clone https://github.com/commixproject/commix.git /opt/commix && \
+    chmod +x /opt/commix/commix.py && \
+    ln -s /opt/commix/commix.py /usr/local/bin/commix
+
+# Update nuclei templates
+RUN nuclei -update-templates
+
+# Create working directories
+RUN mkdir -p /scans/results /scans/wordlists /scans/config
+
+# Set working directory
+WORKDIR /scans
+
+# Keep container running
+CMD ["tail", "-f", "/dev/null"]

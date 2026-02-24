@@ -1,0 +1,56 @@
+version: '3.8'
+
+services:
+  # Security tools container
+  tools:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.tools
+    container_name: webbox-tools
+    hostname: webbox-tools
+    networks:
+      - webbox-network
+    volumes:
+      - shared-data:/scans
+      - ../config:/scans/config:ro
+      - ../reports:/scans/results
+    environment:
+      - TERM=xterm-256color
+    restart: unless-stopped
+    tty: true
+    stdin_open: true
+
+  # Python orchestrator container
+  orchestrator:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.python
+    container_name: webbox-orchestrator
+    hostname: webbox-orchestrator
+    depends_on:
+      - tools
+    networks:
+      - webbox-network
+    volumes:
+      - shared-data:/scans
+      - ../config:/app/config:ro
+      - ../reports:/app/reports
+      - ../core:/app/core
+      - ../modules:/app/modules
+      - ../templates:/app/templates
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - TERM=xterm-256color
+      - TOOLS_CONTAINER=webbox-tools
+      - PYTHONPATH=/app
+    stdin_open: true
+    tty: true
+
+networks:
+  webbox-network:
+    driver: bridge
+    name: webbox-network
+
+volumes:
+  shared-data:
+    name: webbox-shared-data

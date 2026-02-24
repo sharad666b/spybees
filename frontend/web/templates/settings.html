@@ -1,0 +1,319 @@
+{% extends "base.html" %}
+
+{% block title %}Settings - WebBox{% endblock %}
+
+{% block content %}
+<h1 class="mb-4"><i class="bi bi-gear"></i> Settings</h1>
+
+<div class="row">
+    <div class="col-lg-8">
+        <!-- Installed Tools Section -->
+        <div class="card mb-4">
+            <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
+                <h5 class="mb-0"><i class="bi bi-tools"></i> Installed Security Tools</h5>
+                <button class="btn btn-sm btn-light" onclick="refreshTools()">
+                    <i class="bi bi-arrow-clockwise"></i> Refresh
+                </button>
+            </div>
+            <div class="card-body">
+                <div id="toolsLoading" class="text-center py-5">
+                    <div class="spinner-border text-primary" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                    <p class="mt-3 text-muted">Checking installed tools...</p>
+                </div>
+                <div id="toolsContainer" style="display: none;">
+                    <!-- Tools will be loaded here -->
+                </div>
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="mb-0">Scan Configuration</h5>
+            </div>
+            <div class="card-body">
+                <form>
+                    <div class="mb-3">
+                        <label for="defaultProfile" class="form-label">Default Scan Profile</label>
+                        <select class="form-select" id="defaultProfile">
+                            <option value="quick">Quick (5 min)</option>
+                            <option value="standard" selected>Standard (30 min)</option>
+                            <option value="deep">Deep (60 min)</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label for="defaultThreads" class="form-label">Default Threads</label>
+                        <input type="number" class="form-control" id="defaultThreads" value="10" min="1" max="50">
+                    </div>
+                    <div class="mb-3">
+                        <label for="defaultRateLimit" class="form-label">Default Rate Limit (req/sec)</label>
+                        <input type="number" class="form-control" id="defaultRateLimit" value="10" min="1" max="100">
+                    </div>
+                    <button type="submit" class="btn btn-primary">Save Changes</button>
+                </form>
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="mb-0">Docker Status</h5>
+            </div>
+            <div class="card-body">
+                <div id="dockerStatus" class="alert alert-info">
+                    <i class="bi bi-info-circle"></i> Checking Docker status...
+                </div>
+                <button class="btn btn-outline-primary" onclick="checkDocker()">
+                    <i class="bi bi-arrow-clockwise"></i> Check Docker Status
+                </button>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h5 class="mb-0">About WebBox</h5>
+            </div>
+            <div class="card-body">
+                <p><strong>Version:</strong> 1.0.0</p>
+                <p><strong>Type:</strong> Professional Pentesting Edition</p>
+                <p><strong>Description:</strong> Web Application Blackbox Testing Toolkit</p>
+                <hr>
+                <h6>Features:</h6>
+                <ul>
+                    <li>45+ integrated security tools</li>
+                    <li>Docker-based isolated environment</li>
+                    <li>Real-time scanning with WebSocket updates</li>
+                    <li>Professional HTML reports</li>
+                    <li>Multiple scan profiles</li>
+                    <li>Modern web dashboard</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-4">
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="mb-0">Quick Actions</h5>
+            </div>
+            <div class="list-group list-group-flush">
+                <a href="/scan/new" class="list-group-item list-group-item-action">
+                    <i class="bi bi-plus-circle"></i> New Scan
+                </a>
+                <a href="/reports" class="list-group-item list-group-item-action">
+                    <i class="bi bi-file-text"></i> View Reports
+                </a>
+                <a href="/" class="list-group-item list-group-item-action">
+                    <i class="bi bi-house"></i> Dashboard
+                </a>
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="mb-0">Tool Statistics</h5>
+            </div>
+            <div class="card-body">
+                <div id="toolStats">
+                    <div class="text-center">
+                        <div class="spinner-border spinner-border-sm" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h5 class="mb-0">System Info</h5>
+            </div>
+            <div class="card-body">
+                <p><small class="text-muted">
+                    <strong>Platform:</strong> macOS<br>
+                    <strong>Python:</strong> 3.11+<br>
+                    <strong>Docker:</strong> Required<br>
+                    <strong>Port:</strong> 3000<br>
+                </small></p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    let toolsData = null;
+
+    // Load tools on page load
+    document.addEventListener('DOMContentLoaded', function() {
+        loadTools();
+    });
+
+    function loadTools() {
+        document.getElementById('toolsLoading').style.display = 'block';
+        document.getElementById('toolsContainer').style.display = 'none';
+
+        fetch('/api/tools')
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    toolsData = data.tools;
+                    displayTools(data.tools);
+                    displayStats(data.tools);
+                    checkDockerFromTools(data.tools);
+                }
+            })
+            .catch(error => {
+                console.error('Error loading tools:', error);
+                document.getElementById('toolsLoading').innerHTML = `
+                    <div class="alert alert-danger">
+                        <i class="bi bi-exclamation-triangle"></i> Failed to load tools: ${error.message}
+                    </div>
+                `;
+            });
+    }
+
+    function displayTools(tools) {
+        const container = document.getElementById('toolsContainer');
+        let html = '';
+
+        const categories = {
+            'scanning': {title: '🔍 Vulnerability Scanning', icon: 'shield-exclamation'},
+            'fuzzing': {title: '📂 Directory & File Fuzzing', icon: 'folder2-open'},
+            'injection': {title: '💉 Injection Testing', icon: 'bug'},
+            'recon': {title: '🔎 Reconnaissance', icon: 'search'},
+            'ssl': {title: '🔐 SSL/TLS Testing', icon: 'lock'},
+            'javascript': {title: '📜 JavaScript Analysis', icon: 'file-code'},
+            'misc': {title: '🛠️ Miscellaneous Tools', icon: 'wrench'},
+            'python': {title: '🐍 Python Environment', icon: 'code-slash'}
+        };
+
+        for (const [key, categoryTools] of Object.entries(tools)) {
+            const categoryInfo = categories[key] || {title: key, icon: 'tools'};
+
+            html += `
+                <div class="mb-4">
+                    <h6 class="text-primary mb-3">
+                        <i class="bi bi-${categoryInfo.icon}"></i> ${categoryInfo.title}
+                    </h6>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover">
+                            <thead>
+                                <tr>
+                                    <th>Tool</th>
+                                    <th>Category</th>
+                                    <th>Version</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+            `;
+
+            categoryTools.forEach(tool => {
+                const statusBadge = getStatusBadge(tool.status);
+                const statusIcon = getStatusIcon(tool.status);
+
+                html += `
+                    <tr>
+                        <td><strong>${tool.name}</strong></td>
+                        <td><small class="text-muted">${tool.category}</small></td>
+                        <td><code class="small">${tool.version || 'Unknown'}</code></td>
+                        <td>${statusIcon} ${statusBadge}</td>
+                    </tr>
+                `;
+            });
+
+            html += `
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            `;
+        }
+
+        container.innerHTML = html;
+        document.getElementById('toolsLoading').style.display = 'none';
+        container.style.display = 'block';
+    }
+
+    function getStatusBadge(status) {
+        const badges = {
+            'installed': '<span class="badge bg-success">Installed</span>',
+            'missing': '<span class="badge bg-danger">Missing</span>',
+            'unknown': '<span class="badge bg-secondary">Unknown</span>',
+            'unavailable': '<span class="badge bg-warning">Unavailable</span>'
+        };
+        return badges[status] || '<span class="badge bg-secondary">Unknown</span>';
+    }
+
+    function getStatusIcon(status) {
+        const icons = {
+            'installed': '<i class="bi bi-check-circle-fill text-success"></i>',
+            'missing': '<i class="bi bi-x-circle-fill text-danger"></i>',
+            'unknown': '<i class="bi bi-question-circle-fill text-secondary"></i>',
+            'unavailable': '<i class="bi bi-exclamation-triangle-fill text-warning"></i>'
+        };
+        return icons[status] || '<i class="bi bi-question-circle-fill"></i>';
+    }
+
+    function displayStats(tools) {
+        let totalTools = 0;
+        let installedTools = 0;
+        let missingTools = 0;
+
+        for (const categoryTools of Object.values(tools)) {
+            categoryTools.forEach(tool => {
+                totalTools++;
+                if (tool.status === 'installed') installedTools++;
+                if (tool.status === 'missing') missingTools++;
+            });
+        }
+
+        const statsHtml = `
+            <div class="text-center">
+                <h2 class="text-primary">${installedTools}</h2>
+                <p class="text-muted mb-2">Installed Tools</p>
+                <div class="progress mb-2" style="height: 8px;">
+                    <div class="progress-bar bg-success" style="width: ${(installedTools/totalTools)*100}%"></div>
+                </div>
+                <small class="text-muted">${totalTools} total tools</small>
+            </div>
+        `;
+
+        document.getElementById('toolStats').innerHTML = statsHtml;
+    }
+
+    function checkDockerFromTools(tools) {
+        // Check if any tool is unavailable (Docker not running)
+        const anyUnavailable = Object.values(tools).some(categoryTools =>
+            categoryTools.some(tool => tool.status === 'unavailable')
+        );
+
+        const dockerStatusDiv = document.getElementById('dockerStatus');
+        if (anyUnavailable) {
+            dockerStatusDiv.className = 'alert alert-warning';
+            dockerStatusDiv.innerHTML = `
+                <i class="bi bi-exclamation-triangle"></i>
+                <strong>Docker containers not running!</strong><br>
+                <small>Start containers with: <code>cd docker && docker-compose up -d</code></small>
+            `;
+        } else {
+            dockerStatusDiv.className = 'alert alert-success';
+            dockerStatusDiv.innerHTML = `
+                <i class="bi bi-check-circle"></i>
+                <strong>Docker containers are running</strong><br>
+                <small>All tools are accessible</small>
+            `;
+        }
+    }
+
+    function refreshTools() {
+        loadTools();
+    }
+
+    function checkDocker() {
+        refreshTools();
+    }
+</script>
+{% endblock %}

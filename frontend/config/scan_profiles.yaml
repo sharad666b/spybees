@@ -1,0 +1,109 @@
+# WebBox Scan Profiles Configuration
+
+quick:
+  description: "Fast scan focusing on low-hanging fruit"
+  timeout: 300  # 5 minutes
+  modules:
+    - security_headers
+    - info_disclosure
+  options:
+    threads: 5
+    depth: 1
+    aggressive: false
+    wordlist: minimal
+    nuclei_templates:
+      - cves
+      - exposed-panels
+      - misconfiguration
+    skip_slow_checks: true
+
+standard:
+  description: "Balanced scan for common vulnerabilities"
+  timeout: 1800  # 30 minutes
+  modules:
+    - security_headers
+    - info_disclosure
+    - ssl_tls
+    - directory_enum
+    - vulnerability_scan
+  options:
+    threads: 10
+    depth: 2
+    aggressive: false
+    wordlist: common
+    nuclei_templates:
+      - cves
+      - exposed-panels
+      - misconfiguration
+      - vulnerabilities
+      - technologies
+    directory_wordlist: /scans/wordlists/common.txt
+    extensions:
+      - php
+      - asp
+      - aspx
+      - jsp
+      - html
+      - js
+      - txt
+      - bak
+
+deep:
+  description: "Comprehensive scan for professional pentesting"
+  timeout: 3600  # 60 minutes
+  modules:
+    - all
+  options:
+    threads: 20
+    depth: 3
+    aggressive: true
+    wordlist: comprehensive
+    nuclei_templates:
+      - cves
+      - exposed-panels
+      - misconfiguration
+      - vulnerabilities
+      - technologies
+      - exposures
+      - takeovers
+    directory_wordlist: /scans/wordlists/comprehensive.txt
+    extensions:
+      - php
+      - asp
+      - aspx
+      - jsp
+      - html
+      - js
+      - txt
+      - bak
+      - old
+      - backup
+      - zip
+      - tar
+      - gz
+      - sql
+      - db
+    sqlmap_options:
+      level: 3
+      risk: 2
+      threads: 5
+    xss_options:
+      deep_scan: true
+      dom_analysis: true
+    ssl_options:
+      check_vulnerabilities: true
+      cipher_analysis: true
+
+# Custom profile example
+custom:
+  description: "Custom scan profile - modify as needed"
+  timeout: 1200  # 20 minutes
+  modules:
+    - security_headers
+    - info_disclosure
+    - vulnerability_scan
+  options:
+    threads: 15
+    depth: 2
+    aggressive: false
+    wordlist: common

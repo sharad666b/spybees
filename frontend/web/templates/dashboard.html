@@ -1,0 +1,213 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard - WebBox{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h1><i class="bi bi-speedometer2"></i> Dashboard</h1>
+    <a href="/scan/new" class="btn btn-gradient btn-lg">
+        <i class="bi bi-plus-circle"></i> New Scan
+    </a>
+</div>
+
+<!-- Statistics Cards -->
+<div class="row mb-4">
+    <div class="col-md-3 mb-3">
+        <div class="card stat-card">
+            <div class="stat-number text-primary">{{ active_scans|length }}</div>
+            <div class="text-muted">Active Scans</div>
+        </div>
+    </div>
+    <div class="col-md-3 mb-3">
+        <div class="card stat-card">
+            <div class="stat-number text-success">{{ scan_history|length }}</div>
+            <div class="text-muted">Total Scans</div>
+        </div>
+    </div>
+    <div class="col-md-3 mb-3">
+        <div class="card stat-card">
+            <div class="stat-number text-warning">
+                {% set total_findings = namespace(count=0) %}
+                {% for scan in scan_history %}
+                    {% set total_findings.count = total_findings.count + scan.findings_count|default(0) %}
+                {% endfor %}
+                {{ total_findings.count }}
+            </div>
+            <div class="text-muted">Total Findings</div>
+        </div>
+    </div>
+    <div class="col-md-3 mb-3">
+        <div class="card stat-card">
+            <div class="stat-number text-info">10</div>
+            <div class="text-muted">Modules Available</div>
+        </div>
+    </div>
+</div>
+
+<!-- Active Scans -->
+{% if active_scans %}
+<div class="card mb-4">
+    <div class="card-header bg-primary text-white">
+        <h5 class="mb-0"><i class="bi bi-activity"></i> Active Scans</h5>
+    </div>
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th>Scan ID</th>
+                        <th>Target</th>
+                        <th>Profile</th>
+                        <th>Status</th>
+                        <th>Start Time</th>
+                        <th>Findings</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for scan_id, scan in active_scans.items() %}
+                    <tr>
+                        <td><code>{{ scan.id }}</code></td>
+                        <td>{{ scan.target }}</td>
+                        <td><span class="badge bg-info">{{ scan.profile|upper }}</span></td>
+                        <td>
+                            {% if scan.status == 'running' %}
+                                <span class="badge bg-warning">
+                                    <i class="bi bi-hourglass-split"></i> Running
+                                </span>
+                            {% elif scan.status == 'completed' %}
+                                <span class="badge bg-success">
+                                    <i class="bi bi-check-circle"></i> Completed
+                                </span>
+                            {% elif scan.status == 'failed' %}
+                                <span class="badge bg-danger">
+                                    <i class="bi bi-x-circle"></i> Failed
+                                </span>
+                            {% endif %}
+                        </td>
+                        <td>{{ scan.start_time|default('N/A') }}</td>
+                        <td><span class="badge bg-secondary">{{ scan.findings_count|default(0) }}</span></td>
+                        <td>
+                            <button class="btn btn-sm btn-primary" onclick="viewScanDetails('{{ scan.id }}')">
+                                <i class="bi bi-eye"></i> View
+                            </button>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<!-- Recent Scans -->
+<div class="card">
+    <div class="card-header bg-info text-white">
+        <h5 class="mb-0"><i class="bi bi-clock-history"></i> Recent Scans</h5>
+    </div>
+    <div class="card-body">
+        {% if scan_history %}
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th>Target</th>
+                        <th>Profile</th>
+                        <th>Status</th>
+                        <th>Findings</th>
+                        <th>Start Time</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for scan in scan_history|reverse %}
+                    <tr>
+                        <td>{{ scan.target }}</td>
+                        <td><span class="badge bg-info">{{ scan.profile|upper }}</span></td>
+                        <td>
+                            {% if scan.status == 'completed' %}
+                                <span class="badge bg-success">Completed</span>
+                            {% elif scan.status == 'running' %}
+                                <span class="badge bg-warning">Running</span>
+                            {% else %}
+                                <span class="badge bg-danger">Failed</span>
+                            {% endif %}
+                        </td>
+                        <td><span class="badge bg-secondary">{{ scan.findings_count|default(0) }}</span></td>
+                        <td>{{ scan.start_time }}</td>
+                        <td>
+                            {% if scan.report_dir %}
+                            <a href="/reports/{{ scan.report_dir|basename }}" class="btn btn-sm btn-success" target="_blank">
+                                <i class="bi bi-file-text"></i> Report
+                            </a>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="text-center text-muted py-5">
+            <i class="bi bi-inbox" style="font-size: 3rem;"></i>
+            <p class="mt-3">No scans yet. Start your first scan!</p>
+            <a href="/scan/new" class="btn btn-gradient">
+                <i class="bi bi-plus-circle"></i> New Scan
+            </a>
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Scan Details Modal -->
+<div class="modal fade" id="scanDetailsModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Scan Details</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="scanDetailsBody">
+                <div class="text-center">
+                    <div class="spinner-border" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    function viewScanDetails(scanId) {
+        const modal = new bootstrap.Modal(document.getElementById('scanDetailsModal'));
+        modal.show();
+
+        fetch(`/api/scan/${scanId}`)
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    const scan = data.scan;
+                    document.getElementById('scanDetailsBody').innerHTML = `
+                        <h6>Target: ${scan.target}</h6>
+                        <p><strong>Profile:</strong> ${scan.profile}</p>
+                        <p><strong>Status:</strong> <span class="badge bg-${scan.status === 'running' ? 'warning' : scan.status === 'completed' ? 'success' : 'danger'}">${scan.status}</span></p>
+                        <p><strong>Findings:</strong> ${scan.findings_count || 0}</p>
+                        <p><strong>Start Time:</strong> ${scan.start_time}</p>
+                        ${scan.end_time ? `<p><strong>End Time:</strong> ${scan.end_time}</p>` : ''}
+                    `;
+                }
+            });
+    }
+
+    // Auto-refresh active scans
+    setInterval(() => {
+        if ({{ active_scans|length }} > 0) {
+            location.reload();
+        }
+    }, 10000); // Refresh every 10 seconds
+</script>
+{% endblock %}

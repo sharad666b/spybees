@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Scan Findings - HexaVault</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+            background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%);
+            color: #e2e8f0;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 1600px;
+            margin: 0 auto;
+            padding: 32px 40px;
+        }
+
+        /* Header */
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 32px;
+            padding-bottom: 24px;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+        }
+
+        .header-left {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .back-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 20px;
+            font-size: 14px;
+            font-weight: 600;
+            border-radius: 8px;
+            border: 1px solid rgba(148, 163, 184, 0.3);
+            background: rgba(30, 41, 59, 0.6);
+            color: #e2e8f0;
+            text-decoration: none;
+            transition: all 0.2s ease;
+        }
+
+        .back-btn:hover {
+            background: rgba(51, 65, 85, 0.6);
+            border-color: rgba(148, 163, 184, 0.5);
+        }
+
+        h1 {
+            font-size: 28px;
+            font-weight: 700;
+            color: #f8fafc;
+        }
+
+        .scan-id-header {
+            font-size: 14px;
+            color: #64748b;
+            font-family: 'SF Mono', 'Fira Code', monospace;
+        }
+
+        /* Error Banner */
+        .error-banner {
+            background: rgba(127, 29, 29, 0.5);
+            border: 1px solid rgba(153, 27, 27, 0.5);
+            color: #fecaca;
+            padding: 16px 20px;
+            border-radius: 12px;
+            margin-bottom: 24px;
+        }
+
+        /* Not Found State */
+        .not-found {
+            text-align: center;
+            padding: 80px 40px;
+            background: rgba(30, 41, 59, 0.6);
+            border-radius: 16px;
+            border: 1px solid rgba(51, 65, 85, 0.5);
+        }
+
+        .not-found-icon {
+            font-size: 64px;
+            margin-bottom: 16px;
+            opacity: 0.5;
+        }
+
+        .not-found h2 {
+            font-size: 24px;
+            color: #f1f5f9;
+            margin-bottom: 8px;
+        }
+
+        .not-found p {
+            color: #64748b;
+            margin-bottom: 24px;
+        }
+
+        /* Summary Cards */
+        .summary-bar {
+            display: flex;
+            gap: 16px;
+            margin-bottom: 24px;
+            flex-wrap: wrap;
+        }
+
+        .summary-card {
+            background: rgba(30, 41, 59, 0.6);
+            backdrop-filter: blur(10px);
+            border-radius: 12px;
+            padding: 16px 24px;
+            border: 1px solid rgba(51, 65, 85, 0.5);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            min-width: 140px;
+        }
+
+        .summary-count {
+            font-size: 28px;
+            font-weight: 800;
+            font-family: 'SF Mono', 'Fira Code', monospace;
+        }
+
+        .summary-label {
+            font-size: 12px;
+            color: #94a3b8;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .summary-card.critical .summary-count { color: #dc2626; }
+        .summary-card.high .summary-count { color: #f87171; }
+        .summary-card.medium .summary-count { color: #fb923c; }
+        .summary-card.low .summary-count { color: #fbbf24; }
+        .summary-card.info .summary-count { color: #60a5fa; }
+        .summary-card.total .summary-count { color: #f1f5f9; }
+
+        /* Findings Card */
+        .findings-card {
+            background: rgba(30, 41, 59, 0.6);
+            backdrop-filter: blur(10px);
+            border-radius: 16px;
+            border: 1px solid rgba(51, 65, 85, 0.5);
+            overflow: hidden;
+        }
+
+        .card-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 20px 24px;
+            border-bottom: 1px solid rgba(51, 65, 85, 0.5);
+        }
+
+        .card-title {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-size: 13px;
+            font-weight: 700;
+            color: #94a3b8;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+        }
+
+        .card-icon {
+            width: 32px;
+            height: 32px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+            font-weight: 700;
+            background: rgba(251, 191, 36, 0.15);
+            color: #fbbf24;
+        }
+
+        /* Findings List */
+        .findings-list {
+            max-height: 70vh;
+            overflow-y: auto;
+        }
+
+        .finding-item {
+            padding: 20px 24px;
+            border-bottom: 1px solid rgba(51, 65, 85, 0.3);
+            transition: background 0.2s ease;
+        }
+
+        .finding-item:last-child {
+            border-bottom: none;
+        }
+
+        .finding-item:hover {
+            background: rgba(51, 65, 85, 0.3);
+        }
+
+        .finding-header {
+            display: flex;
+            align-items: flex-start;
+            gap: 16px;
+            margin-bottom: 12px;
+        }
+
+        .severity-badge {
+            display: inline-flex;
+            align-items: center;
+            padding: 6px 12px;
+            border-radius: 6px;
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            min-width: 80px;
+            justify-content: center;
+        }
+
+        .severity-badge.critical {
+            background: rgba(220, 38, 38, 0.2);
+            color: #dc2626;
+        }
+
+        .severity-badge.high {
+            background: rgba(248, 113, 113, 0.2);
+            color: #f87171;
+        }
+
+        .severity-badge.medium {
+            background: rgba(251, 146, 60, 0.2);
+            color: #fb923c;
+        }
+
+        .severity-badge.low {
+            background: rgba(251, 191, 36, 0.2);
+            color: #fbbf24;
+        }
+
+        .severity-badge.info {
+            background: rgba(96, 165, 250, 0.2);
+            color: #60a5fa;
+        }
+
+        .finding-title {
+            font-size: 16px;
+            font-weight: 600;
+            color: #f1f5f9;
+            flex: 1;
+        }
+
+        .finding-meta {
+            display: flex;
+            gap: 24px;
+            margin-bottom: 8px;
+            flex-wrap: wrap;
+        }
+
+        .meta-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 13px;
+            color: #94a3b8;
+        }
+
+        .meta-label {
+            color: #64748b;
+        }
+
+        .meta-value {
+            font-family: 'SF Mono', 'Fira Code', monospace;
+            color: #60a5fa;
+        }
+
+        .finding-description {
+            font-size: 14px;
+            color: #94a3b8;
+            line-height: 1.6;
+            margin-top: 8px;
+            padding: 12px 16px;
+            background: rgba(15, 23, 42, 0.4);
+            border-radius: 8px;
+            max-height: 120px;
+            overflow-y: auto;
+        }
+
+        .finding-evidence {
+            font-size: 13px;
+            color: #64748b;
+            font-family: 'SF Mono', 'Fira Code', monospace;
+            margin-top: 8px;
+            padding: 8px 12px;
+            background: rgba(15, 23, 42, 0.6);
+            border-radius: 6px;
+            border-left: 3px solid rgba(96, 165, 250, 0.5);
+            word-break: break-all;
+        }
+
+        /* Empty State */
+        .empty-state {
+            text-align: center;
+            padding: 80px 40px;
+            color: #64748b;
+        }
+
+        .empty-state-icon {
+            font-size: 48px;
+            margin-bottom: 16px;
+            opacity: 0.5;
+        }
+
+        .empty-state-text {
+            font-size: 18px;
+            margin-bottom: 8px;
+            color: #94a3b8;
+        }
+
+        .empty-state-subtext {
+            font-size: 14px;
+            color: #64748b;
+        }
+
+        /* Scrollbar Styling */
+        .findings-list::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        .findings-list::-webkit-scrollbar-track {
+            background: rgba(51, 65, 85, 0.3);
+            border-radius: 4px;
+        }
+
+        .findings-list::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.3);
+            border-radius: 4px;
+        }
+
+        .findings-list::-webkit-scrollbar-thumb:hover {
+            background: rgba(148, 163, 184, 0.5);
+        }
+
+        @media (max-width: 768px) {
+            .summary-bar {
+                flex-direction: column;
+            }
+
+            .summary-card {
+                width: 100%;
+            }
+
+            .finding-header {
+                flex-direction: column;
+            }
+
+            .finding-meta {
+                flex-direction: column;
+                gap: 8px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <div class="header-left">
+                {% if scan %}
+                <a href="/dashboard/scans/{{ scan.scan_id }}" class="back-btn">
+                    <span>&larr;</span> Back to Scan Details
+                </a>
+                <div>
+                    <h1>Findings: {{ scan.name or 'Unnamed Scan' }}</h1>
+                    <div class="scan-id-header">ID: {{ scan.scan_id }}</div>
+                </div>
+                {% else %}
+                <a href="/dashboard" class="back-btn">
+                    <span>&larr;</span> Back to Dashboard
+                </a>
+                <h1>Scan Findings</h1>
+                {% endif %}
+            </div>
+        </header>
+
+        {% if error %}
+        <div class="error-banner">
+            {{ error }}
+        </div>
+        {% endif %}
+
+        {% if not scan %}
+        <div class="not-found">
+            <div class="not-found-icon">🔍</div>
+            <h2>Scan Not Found</h2>
+            <p>The scan you're looking for doesn't exist or has been deleted.</p>
+            <a href="/dashboard" class="back-btn">Return to Dashboard</a>
+        </div>
+        {% else %}
+
+        <!-- Summary Bar -->
+        <div class="summary-bar">
+            <div class="summary-card critical">
+                <div>
+                    <div class="summary-count">{{ summary.critical }}</div>
+                    <div class="summary-label">Critical</div>
+                </div>
+            </div>
+            <div class="summary-card high">
+                <div>
+                    <div class="summary-count">{{ summary.high }}</div>
+                    <div class="summary-label">High</div>
+                </div>
+            </div>
+            <div class="summary-card medium">
+                <div>
+                    <div class="summary-count">{{ summary.medium }}</div>
+                    <div class="summary-label">Medium</div>
+                </div>
+            </div>
+            <div class="summary-card low">
+                <div>
+                    <div class="summary-count">{{ summary.low }}</div>
+                    <div class="summary-label">Low</div>
+                </div>
+            </div>
+            <div class="summary-card info">
+                <div>
+                    <div class="summary-count">{{ summary.info }}</div>
+                    <div class="summary-label">Info</div>
+                </div>
+            </div>
+            <div class="summary-card total">
+                <div>
+                    <div class="summary-count">{{ summary.total }}</div>
+                    <div class="summary-label">Total</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Findings List -->
+        <div class="findings-card">
+            <div class="card-header">
+                <div class="card-title">
+                    <div class="card-icon">F</div>
+                    All Findings
+                </div>
+            </div>
+
+            {% if findings %}
+            <div class="findings-list">
+                {% for finding in findings %}
+                <div class="finding-item">
+                    <div class="finding-header">
+                        <span class="severity-badge {{ finding.severity }}">{{ finding.severity }}</span>
+                        <span class="finding-title">{{ finding.title }}</span>
+                    </div>
+                    <div class="finding-meta">
+                        <div class="meta-item">
+                            <span class="meta-label">Tool:</span>
+                            <span class="meta-value">{{ finding.tool }}</span>
+                        </div>
+                        {% if finding.created_at_formatted %}
+                        <div class="meta-item">
+                            <span class="meta-label">Found:</span>
+                            <span class="meta-value">{{ finding.created_at_formatted }}</span>
+                        </div>
+                        {% endif %}
+                    </div>
+                    {% if finding.description %}
+                    <div class="finding-description">{{ finding.description }}</div>
+                    {% endif %}
+                    {% if finding.evidence %}
+                    <div class="finding-evidence">{{ finding.evidence }}</div>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="empty-state">
+                <div class="empty-state-icon">📋</div>
+                <div class="empty-state-text">No Findings</div>
+                <div class="empty-state-subtext">
+                    {% if scan.status in ['queued', 'running'] %}
+                    Scan is still in progress. Findings will appear here once jobs complete.
+                    {% else %}
+                    No vulnerabilities or issues were detected during this scan.
+                    {% endif %}
+                </div>
+            </div>
+            {% endif %}
+        </div>
+
+        {% endif %}
+    </div>
+</body>
+</html>

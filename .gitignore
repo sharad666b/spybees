@@ -1,0 +1,45 @@
+# Environment & Secrets
+.env
+*.key
+*.pem
+*.crt
+!nginx/certs/.gitkeep
+
+# Python
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Runtime files
+*.log
+*.pid
+*.sock
+
+# Data directories (generated at runtime)
+reports/
+!reports/.gitkeep
+uploads/
+!frontend/reports/.gitkeep
+
+# Docker volumes (if mounted locally)
+postgres-data/
+redis-data/
+minio-data/
+openvas-data/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE / Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.claude/
