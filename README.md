@@ -1,5 +1,7 @@
 # HexaVault
 
+> **Author:** Sharad Bade
+
 A Docker-based security audit platform that orchestrates multiple scanning tools through a unified API. Queue scans against targets, track progress in real-time, and review consolidated findings through a web dashboard.
 
 ```
@@ -53,7 +55,7 @@ A Docker-based security audit platform that orchestrates multiple scanning tools
 
 ```bash
 # 1. Clone
-git clone https://github.com/<your-username>/HexaVault.git
+git clone https://github.com/SharadSAT/HexaVault.git
 cd HexaVault
 
 # 2. Configure environment
@@ -245,6 +247,10 @@ The gateway binds to port 8080. If that's in use, change the port mapping in `do
 ports:
   - "9090:80"  # Change 8080 to any free port
 ```
+
+## Author
+
+**Sharad Bade**
 
 ## License
 
