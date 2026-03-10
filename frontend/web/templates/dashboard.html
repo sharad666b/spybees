@@ -1,147 +1,301 @@
 {% extends "base.html" %}
 
-{% block title %}Dashboard - WebBox{% endblock %}
+{% block title %}Dashboard — WebBox{% endblock %}
+{% block topbar_icon %}speedometer2{% endblock %}
+{% block topbar_title %}Dashboard{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-4">
-    <h1><i class="bi bi-speedometer2"></i> Dashboard</h1>
-    <a href="/scan/new" class="btn btn-gradient btn-lg">
-        <i class="bi bi-plus-circle"></i> New Scan
+
+<!-- ── PAGE HEADER ─────────────────────────────────────────── -->
+<div class="wb-page-header d-flex align-items-center justify-content-between">
+    <div>
+        <h1><i class="bi bi-speedometer2"></i> Dashboard</h1>
+        <p>Real-time security scan overview</p>
+    </div>
+    <a href="/scan/new" class="btn-wb">
+        <i class="bi bi-plus-lg"></i> Start New Scan
     </a>
 </div>
 
-<!-- Statistics Cards -->
-<div class="row mb-4">
-    <div class="col-md-3 mb-3">
-        <div class="card stat-card">
-            <div class="stat-number text-primary">{{ active_scans|length }}</div>
-            <div class="text-muted">Active Scans</div>
-        </div>
-    </div>
-    <div class="col-md-3 mb-3">
-        <div class="card stat-card">
-            <div class="stat-number text-success">{{ scan_history|length }}</div>
-            <div class="text-muted">Total Scans</div>
-        </div>
-    </div>
-    <div class="col-md-3 mb-3">
-        <div class="card stat-card">
-            <div class="stat-number text-warning">
-                {% set total_findings = namespace(count=0) %}
-                {% for scan in scan_history %}
-                    {% set total_findings.count = total_findings.count + scan.findings_count|default(0) %}
-                {% endfor %}
-                {{ total_findings.count }}
+<!-- ── STATS ROW ───────────────────────────────────────────── -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-xl">
+        <div class="wb-stat">
+            <div class="wb-stat-icon purple"><i class="bi bi-activity"></i></div>
+            <div class="wb-stat-body">
+                <div class="wb-stat-number" id="stat-active">{{ active_scans|length }}</div>
+                <div class="wb-stat-label">Active Scans</div>
             </div>
-            <div class="text-muted">Total Findings</div>
         </div>
     </div>
-    <div class="col-md-3 mb-3">
-        <div class="card stat-card">
-            <div class="stat-number text-info">10</div>
-            <div class="text-muted">Modules Available</div>
+    <div class="col-6 col-xl">
+        <div class="wb-stat">
+            <div class="wb-stat-icon blue"><i class="bi bi-archive-fill"></i></div>
+            <div class="wb-stat-body">
+                <div class="wb-stat-number" id="stat-total">{{ scan_history|length }}</div>
+                <div class="wb-stat-label">Total Scans</div>
+            </div>
         </div>
     </div>
-</div>
-
-<!-- Active Scans -->
-{% if active_scans %}
-<div class="card mb-4">
-    <div class="card-header bg-primary text-white">
-        <h5 class="mb-0"><i class="bi bi-activity"></i> Active Scans</h5>
-    </div>
-    <div class="card-body">
-        <div class="table-responsive">
-            <table class="table table-hover">
-                <thead>
-                    <tr>
-                        <th>Scan ID</th>
-                        <th>Target</th>
-                        <th>Profile</th>
-                        <th>Status</th>
-                        <th>Start Time</th>
-                        <th>Findings</th>
-                        <th>Actions</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for scan_id, scan in active_scans.items() %}
-                    <tr>
-                        <td><code>{{ scan.id }}</code></td>
-                        <td>{{ scan.target }}</td>
-                        <td><span class="badge bg-info">{{ scan.profile|upper }}</span></td>
-                        <td>
-                            {% if scan.status == 'running' %}
-                                <span class="badge bg-warning">
-                                    <i class="bi bi-hourglass-split"></i> Running
-                                </span>
-                            {% elif scan.status == 'completed' %}
-                                <span class="badge bg-success">
-                                    <i class="bi bi-check-circle"></i> Completed
-                                </span>
-                            {% elif scan.status == 'failed' %}
-                                <span class="badge bg-danger">
-                                    <i class="bi bi-x-circle"></i> Failed
-                                </span>
-                            {% endif %}
-                        </td>
-                        <td>{{ scan.start_time|default('N/A') }}</td>
-                        <td><span class="badge bg-secondary">{{ scan.findings_count|default(0) }}</span></td>
-                        <td>
-                            <button class="btn btn-sm btn-primary" onclick="viewScanDetails('{{ scan.id }}')">
-                                <i class="bi bi-eye"></i> View
-                            </button>
-                        </td>
-                    </tr>
+    <div class="col-6 col-xl">
+        <div class="wb-stat">
+            <div class="wb-stat-icon orange"><i class="bi bi-exclamation-triangle-fill"></i></div>
+            <div class="wb-stat-body">
+                <div class="wb-stat-number" id="stat-findings">
+                    {% set total_findings = namespace(count=0) %}
+                    {% for scan in scan_history %}
+                        {% set total_findings.count = total_findings.count + scan.findings_count|default(0) %}
                     {% endfor %}
-                </tbody>
-            </table>
+                    {{ total_findings.count }}
+                </div>
+                <div class="wb-stat-label">Total Findings</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-xl">
+        <div class="wb-stat">
+            <div class="wb-stat-icon red"><i class="bi bi-bug-fill"></i></div>
+            <div class="wb-stat-body">
+                <div class="wb-stat-number" id="stat-critical">
+                    {% set crit = namespace(count=0) %}
+                    {% for scan in scan_history %}
+                        {% for f in scan.findings|default([]) %}
+                            {% if f.severity == 'critical' %}{% set crit.count = crit.count + 1 %}{% endif %}
+                        {% endfor %}
+                    {% endfor %}
+                    {{ crit.count }}
+                </div>
+                <div class="wb-stat-label">Critical Findings</div>
+            </div>
+        </div>
+    </div>
+    <!-- False Positives card -->
+    <div class="col-6 col-xl">
+        <div class="wb-stat" style="border-color:rgba(107,114,128,.25);" title="Findings automatically classified as false positives by the Validation Engine">
+            <div class="wb-stat-icon" style="background:rgba(107,114,128,.1);color:#6b7280;">
+                <i class="bi bi-slash-circle-fill"></i>
+            </div>
+            <div class="wb-stat-body">
+                <div class="wb-stat-number" id="stat-fp" style="color:#6b7280;">—</div>
+                <div class="wb-stat-label" style="display:flex;align-items:center;gap:4px;">
+                    False Positives
+                    <a href="/findings?validation_status=false_positive"
+                       style="font-size:10px;color:var(--accent);text-decoration:none;"
+                       title="View false positives">
+                        <i class="bi bi-box-arrow-up-right"></i>
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- Verified (True Positive) card -->
+    <div class="col-6 col-xl">
+        <div class="wb-stat" style="border-color:rgba(22,163,74,.25);" title="Findings confirmed as true positives by the Validation Engine">
+            <div class="wb-stat-icon" style="background:rgba(22,163,74,.1);color:#16a34a;">
+                <i class="bi bi-check-circle-fill"></i>
+            </div>
+            <div class="wb-stat-body">
+                <div class="wb-stat-number" id="stat-tp" style="color:#16a34a;">—</div>
+                <div class="wb-stat-label" style="display:flex;align-items:center;gap:4px;">
+                    Verified
+                    <a href="/findings?validation_status=true_positive"
+                       style="font-size:10px;color:var(--accent);text-decoration:none;"
+                       title="View verified findings">
+                        <i class="bi bi-box-arrow-up-right"></i>
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- Unverified card -->
+    <div class="col-6 col-xl">
+        <div class="wb-stat" style="border-color:rgba(234,179,8,.25);" title="Findings that need manual review">
+            <div class="wb-stat-icon" style="background:rgba(234,179,8,.1);color:#ca8a04;">
+                <i class="bi bi-question-circle-fill"></i>
+            </div>
+            <div class="wb-stat-body">
+                <div class="wb-stat-number" id="stat-unverified" style="color:#ca8a04;">—</div>
+                <div class="wb-stat-label" style="display:flex;align-items:center;gap:4px;">
+                    Unverified
+                    <a href="/findings?validation_status=unverified"
+                       style="font-size:10px;color:var(--accent);text-decoration:none;"
+                       title="View unverified findings">
+                        <i class="bi bi-box-arrow-up-right"></i>
+                    </a>
+                </div>
+            </div>
         </div>
     </div>
 </div>
-{% endif %}
 
-<!-- Recent Scans -->
-<div class="card">
-    <div class="card-header bg-info text-white">
-        <h5 class="mb-0"><i class="bi bi-clock-history"></i> Recent Scans</h5>
+<!-- ── CHARTS ROW ──────────────────────────────────────────── -->
+<div class="row g-3 mb-4" id="chartsRow" style="display:none;">
+    <div class="col-12 col-lg-5">
+        <div class="wb-card h-100">
+            <div class="wb-card-header">
+                <h5><i class="bi bi-pie-chart-fill"></i> Severity Distribution</h5>
+            </div>
+            <div class="wb-card-body d-flex justify-content-center align-items-center" style="min-height:220px;">
+                <canvas id="sevDonut" style="max-height:200px;max-width:200px;"></canvas>
+            </div>
+        </div>
     </div>
-    <div class="card-body">
+    <div class="col-12 col-lg-7">
+        <div class="wb-card h-100">
+            <div class="wb-card-header">
+                <h5><i class="bi bi-graph-up"></i> Risk Trend</h5>
+            </div>
+            <div class="wb-card-body" style="min-height:220px;">
+                <canvas id="riskTrend" style="max-height:200px;width:100%;"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ── LIVE SCANS SECTION (always in DOM, JS shows/hides) ──── -->
+<div id="liveScansSection" style="display:none">
+    <div class="d-flex align-items-center gap-2 mb-3">
+        <span class="pulse-ring"></span>
+        <h5 style="margin:0;font-size:15px;font-weight:700;color:var(--text-main)">Live Scans</h5>
+        <span id="liveScansCount" class="sev-badge sev-medium">{{ active_scans|length }}</span>
+    </div>
+
+    <div id="liveScansContainer"></div>
+</div>
+
+<!-- ── RECENT SCANS TABLE ───────────────────────────────────── -->
+<div class="wb-card">
+    <div class="wb-card-header">
+        <h5><i class="bi bi-clock-history"></i> Recent Scans</h5>
+        <a href="/reports" class="btn-wb btn-wb-outline btn-wb-sm">
+            <i class="bi bi-file-earmark-text"></i> All Reports
+        </a>
+    </div>
+    <div class="wb-card-body p-0">
         {% if scan_history %}
-        <div class="table-responsive">
-            <table class="table table-hover">
+        <div style="overflow-x:auto;">
+            <table class="wb-table" id="recentScansTable">
                 <thead>
                     <tr>
                         <th>Target</th>
                         <th>Profile</th>
                         <th>Status</th>
                         <th>Findings</th>
-                        <th>Start Time</th>
+                        <th>Started</th>
                         <th>Actions</th>
                     </tr>
                 </thead>
-                <tbody>
+                <tbody id="recentScansBody">
                     {% for scan in scan_history|reverse %}
-                    <tr>
-                        <td>{{ scan.target }}</td>
-                        <td><span class="badge bg-info">{{ scan.profile|upper }}</span></td>
+                    <tr id="row-{{ scan.id }}">
                         <td>
-                            {% if scan.status == 'completed' %}
-                                <span class="badge bg-success">Completed</span>
+                            <div style="font-weight:600;color:var(--text-main)">{{ scan.target }}</div>
+                            <div style="font-size:11px;color:var(--text-muted)">{{ scan.id }}</div>
+                        </td>
+                        <td><span class="sev-badge sev-info">{{ scan.profile|upper }}</span></td>
+                        <td>
+                            <span class="sev-badge status-{{ scan.status }}" id="row-status-{{ scan.id }}">
+                                {% if scan.status == 'running' %}
+                                    <i class="bi bi-hourglass-split"></i> Running
+                                {% elif scan.status == 'completed' %}
+                                    <i class="bi bi-check-circle-fill"></i> Completed
+                                {% else %}
+                                    <i class="bi bi-x-circle-fill"></i> Failed
+                                {% endif %}
+                            </span>
+                        </td>
+                        <td>
+                            <span class="sev-badge sev-medium" id="row-fc-{{ scan.id }}">
+                                {{ scan.findings_count|default(0) }}
+                            </span>
+                        </td>
+                        <td style="color:var(--text-muted);font-size:12px;">
+                            {{ scan.start_time[:16] if scan.start_time else 'N/A' }}
+                        </td>
+                        <td style="white-space:nowrap;">
+                            {% if scan.report_dir %}
+                            <a href="/reports/{{ scan.report_dir|basename }}"
+                               class="btn-wb btn-wb-sm" target="_blank"
+                               title="View HTML Report">
+                                <i class="bi bi-file-earmark-richtext"></i> Report
+                            </a>
+                            <a href="/reports/{{ scan.report_dir|basename }}/pdf"
+                               class="btn-wb btn-wb-sm btn-wb-outline" target="_blank"
+                               title="Download full PDF report">
+                                <i class="bi bi-file-earmark-pdf"></i> PDF
+                            </a>
+                            <a href="/reports/{{ scan.report_dir|basename }}/pdf?tp_only=1"
+                               class="btn-wb btn-wb-sm btn-wb-outline" target="_blank"
+                               title="PDF with verified (true positive) findings only"
+                               style="border-color:rgba(34,197,94,.4);color:#22c55e;">
+                                <i class="bi bi-file-earmark-check"></i> TP
+                            </a>
+                            <button class="btn-wb btn-wb-sm btn-wb-outline"
+                                    id="ai-btn-{{ scan.id }}"
+                                    onclick="generateAISummaryRow('{{ scan.id }}', this)"
+                                    title="Generate AI security summary"
+                                    style="border-color:rgba(139,92,246,.4);color:#a78bfa;">
+                                <i class="bi bi-robot"></i> AI
+                            </button>
                             {% elif scan.status == 'running' %}
-                                <span class="badge bg-warning">Running</span>
-                            {% else %}
-                                <span class="badge bg-danger">Failed</span>
+                            <button class="btn-wb btn-wb-sm btn-wb-outline"
+                                    onclick="scrollToLive('{{ scan.id }}')">
+                                <i class="bi bi-eye"></i> Live
+                            </button>
                             {% endif %}
                         </td>
-                        <td><span class="badge bg-secondary">{{ scan.findings_count|default(0) }}</span></td>
-                        <td>{{ scan.start_time }}</td>
-                        <td>
-                            {% if scan.report_dir %}
-                            <a href="/reports/{{ scan.report_dir|basename }}" class="btn btn-sm btn-success" target="_blank">
-                                <i class="bi bi-file-text"></i> Report
-                            </a>
-                            {% endif %}
+                    </tr>
+                    <tr id="ai-summary-row-{{ scan.id }}"
+                        {% if not scan.ai_summary %}style="display:none;"{% endif %}>
+                        <td colspan="6" style="padding:0;">
+                            <div id="ai-panel-row-{{ scan.id }}"
+                                 style="padding:14px 20px;background:rgba(139,92,246,.04);
+                                        border-top:1px solid rgba(139,92,246,.2);">
+                                {% if scan.ai_summary %}
+                                {% set a = scan.ai_summary %}
+                                {% set s = a.risk_score|default(0) %}
+                                <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
+                                    <i class="bi bi-robot" style="color:#a78bfa;"></i>
+                                    <span style="font-size:11px;font-weight:700;color:#a78bfa;
+                                                 text-transform:uppercase;letter-spacing:.5px;">
+                                        AI Security Analysis
+                                    </span>
+                                    <span style="margin-left:auto;font-size:11px;color:var(--text-muted);">
+                                        Risk Score:
+                                        <strong style="color:{% if s >= 71 %}#ef4444{% elif s >= 41 %}#f97316{% else %}#22c55e{% endif %};">
+                                            {{ s }}
+                                        </strong>
+                                    </span>
+                                </div>
+                                <p style="font-size:13px;margin:0 0 10px;color:var(--text-main);line-height:1.5;">
+                                    {{ a.summary|default('') }}
+                                </p>
+                                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+                                    <div>
+                                        <div style="font-size:10px;font-weight:700;color:#ef4444;
+                                                    text-transform:uppercase;margin-bottom:4px;">⚠ Critical Risks</div>
+                                        <ul style="font-size:12px;padding-left:16px;margin:0;color:var(--text-main);">
+                                            {% for r in a.critical_risks|default([]) %}
+                                            <li>{{ r }}</li>
+                                            {% else %}
+                                            <li style="color:var(--text-muted)">None identified</li>
+                                            {% endfor %}
+                                        </ul>
+                                    </div>
+                                    <div>
+                                        <div style="font-size:10px;font-weight:700;color:#16a34a;
+                                                    text-transform:uppercase;margin-bottom:4px;">✓ Recommendations</div>
+                                        <ul style="font-size:12px;padding-left:16px;margin:0;color:var(--text-main);">
+                                            {% for r in a.recommendations|default([]) %}
+                                            <li>{{ r }}</li>
+                                            {% else %}
+                                            <li style="color:var(--text-muted)">No recommendations</li>
+                                            {% endfor %}
+                                        </ul>
+                                    </div>
+                                </div>
+                                {% endif %}
+                            </div>
                         </td>
                     </tr>
                     {% endfor %}
@@ -149,65 +303,635 @@
             </table>
         </div>
         {% else %}
-        <div class="text-center text-muted py-5">
-            <i class="bi bi-inbox" style="font-size: 3rem;"></i>
-            <p class="mt-3">No scans yet. Start your first scan!</p>
-            <a href="/scan/new" class="btn btn-gradient">
-                <i class="bi bi-plus-circle"></i> New Scan
+        <div class="empty-state">
+            <i class="bi bi-inbox"></i>
+            <p>No scans yet. Start your first scan!</p>
+            <a href="/scan/new" class="btn-wb mt-2">
+                <i class="bi bi-plus-lg"></i> New Scan
             </a>
         </div>
         {% endif %}
     </div>
 </div>
 
-<!-- Scan Details Modal -->
-<div class="modal fade" id="scanDetailsModal" tabindex="-1">
-    <div class="modal-dialog modal-lg">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title">Scan Details</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body" id="scanDetailsBody">
-                <div class="text-center">
-                    <div class="spinner-border" role="status">
-                        <span class="visually-hidden">Loading...</span>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
 {% endblock %}
 
 {% block extra_js %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>
-    function viewScanDetails(scanId) {
-        const modal = new bootstrap.Modal(document.getElementById('scanDetailsModal'));
-        modal.show();
+const socket = window._wbSocket;
 
-        fetch(`/api/scan/${scanId}`)
-            .then(response => response.json())
-            .then(data => {
-                if (data.success) {
-                    const scan = data.scan;
-                    document.getElementById('scanDetailsBody').innerHTML = `
-                        <h6>Target: ${scan.target}</h6>
-                        <p><strong>Profile:</strong> ${scan.profile}</p>
-                        <p><strong>Status:</strong> <span class="badge bg-${scan.status === 'running' ? 'warning' : scan.status === 'completed' ? 'success' : 'danger'}">${scan.status}</span></p>
-                        <p><strong>Findings:</strong> ${scan.findings_count || 0}</p>
-                        <p><strong>Start Time:</strong> ${scan.start_time}</p>
-                        ${scan.end_time ? `<p><strong>End Time:</strong> ${scan.end_time}</p>` : ''}
-                    `;
-                }
-            });
+// ── Severity icon helper ──────────────────────────────────────
+function sevIcon(sev) {
+    const icons = {
+        critical: 'exclamation-octagon-fill',
+        high:     'exclamation-triangle-fill',
+        medium:   'exclamation-circle-fill',
+        low:      'info-circle-fill',
+        info:     'info-circle',
+    };
+    return icons[sev] || 'question-circle';
+}
+
+// ── Append log line ───────────────────────────────────────────
+function appendLog(scanId, level, message, time) {
+    const el = document.getElementById('log-' + scanId);
+    if (!el) return;
+    const line = document.createElement('div');
+    line.className = 'log-line';
+    line.innerHTML = `<span class="log-time">${time || ''}</span><span class="log-${level}">${escHtml(message)}</span>`;
+    el.appendChild(line);
+    el.scrollTop = el.scrollHeight;
+    // Keep max 200 lines
+    while (el.children.length > 200) el.removeChild(el.firstChild);
+}
+
+// ── Append finding card ───────────────────────────────────────
+function appendFinding(scanId, finding) {
+    const el = document.getElementById('findings-' + scanId);
+    if (!el) return;
+    // Remove placeholder if present
+    const placeholder = el.querySelector('.radar-placeholder');
+    if (placeholder) placeholder.remove();
+    const icon = sevIcon(finding.severity);
+    const desc = (finding.description || '').substring(0, 120);
+    const item = document.createElement('div');
+    item.className = `finding-item ${finding.severity}`;
+    item.innerHTML = `
+        <i class="finding-icon bi bi-${icon}"></i>
+        <div>
+            <div class="finding-title">${escHtml(finding.title)}</div>
+            <div class="finding-desc">${escHtml(desc)}${finding.description && finding.description.length > 120 ? '...' : ''}</div>
+        </div>`;
+    el.insertBefore(item, el.firstChild);
+}
+
+// ── Update findings counter ───────────────────────────────────
+function updateFindingsCount(scanId, count) {
+    const num = document.getElementById('fc-num-' + scanId);
+    if (num) num.textContent = count;
+    const rowFc = document.getElementById('row-fc-' + scanId);
+    if (rowFc) rowFc.textContent = count;
+    // Update global stat
+    refreshGlobalStats();
+}
+
+// ── Mark scan complete ────────────────────────────────────────
+function markComplete(scanId, findingsCount, reportDir) {
+    // Spinner → checkmark
+    const spinner = document.getElementById('spinner-' + scanId);
+    if (spinner) {
+        spinner.style.border = 'none';
+        spinner.style.animation = 'none';
+        spinner.innerHTML = '<i class="bi bi-check-circle-fill" style="color:#22c55e;font-size:14px;"></i>';
+    }
+    // Status badge
+    const badge = document.getElementById('status-badge-' + scanId);
+    if (badge) {
+        badge.className = 'sev-badge status-completed';
+        badge.innerHTML = '<i class="bi bi-check-circle-fill"></i> Completed';
+    }
+    // Row status
+    const rowStatus = document.getElementById('row-status-' + scanId);
+    if (rowStatus) {
+        rowStatus.className = 'sev-badge status-completed';
+        rowStatus.innerHTML = '<i class="bi bi-check-circle-fill"></i> Completed';
+    }
+    // Add report link if we have reportDir
+    if (reportDir) {
+        const reportName = reportDir.split('/').pop();
+        const rowActions = document.querySelector(`#row-${scanId} td:last-child`);
+        if (rowActions) {
+            rowActions.innerHTML = `<a href="/reports/${reportName}" class="btn-wb btn-wb-sm" target="_blank"><i class="bi bi-file-earmark-richtext"></i> Report</a>`;
+        }
+    }
+    // Add AI Summary button to live scan card header
+    const lscHdr = document.querySelector(`#lsc-${scanId} .live-scan-header`);
+    if (lscHdr && !document.getElementById('ai-sum-btn-' + scanId)) {
+        const aiBtn = document.createElement('button');
+        aiBtn.id        = 'ai-sum-btn-' + scanId;
+        aiBtn.className = 'btn-wb btn-wb-sm btn-wb-outline';
+        aiBtn.style.marginLeft = '4px';
+        aiBtn.innerHTML = '<i class="bi bi-robot"></i> AI Summary';
+        aiBtn.onclick   = () => generateAISummary(scanId, aiBtn);
+        lscHdr.appendChild(aiBtn);
+    }
+    updateFindingsCount(scanId, findingsCount);
+    refreshGlobalStats();
+}
+
+// ── Mark scan failed ──────────────────────────────────────────
+function markFailed(scanId, error) {
+    const spinner = document.getElementById('spinner-' + scanId);
+    if (spinner) {
+        spinner.style.border = 'none';
+        spinner.style.animation = 'none';
+        spinner.innerHTML = '<i class="bi bi-x-circle-fill" style="color:#ef4444;font-size:14px;"></i>';
+    }
+    const badge = document.getElementById('status-badge-' + scanId);
+    if (badge) {
+        badge.className = 'sev-badge status-failed';
+        badge.innerHTML = '<i class="bi bi-x-circle-fill"></i> Failed';
+    }
+    const rowStatus = document.getElementById('row-status-' + scanId);
+    if (rowStatus) {
+        rowStatus.className = 'sev-badge status-failed';
+        rowStatus.innerHTML = '<i class="bi bi-x-circle-fill"></i> Failed';
+    }
+}
+
+// ── Create live scan card for a new scan ──────────────────────
+function createLiveScanCard(scanId, target, profile) {
+    const container = document.getElementById('liveScansContainer');
+    const section   = document.getElementById('liveScansSection');
+    section.style.display = '';
+
+    const card = document.createElement('div');
+    card.className = 'live-scan-card';
+    card.id = 'lsc-' + scanId;
+    card.innerHTML = `
+        <div class="live-scan-header">
+            <div class="scan-spinner" id="spinner-${scanId}"></div>
+            <div class="target">${escHtml(target)}<small>ID: ${scanId}</small></div>
+            <span class="sev-badge sev-info">${profile.toUpperCase()}</span>
+            <span class="sev-badge status-running" id="status-badge-${scanId}">
+                <i class="bi bi-hourglass-split"></i> Running
+            </span>
+            <span class="sev-badge sev-medium" id="fc-badge-${scanId}">
+                <i class="bi bi-bug"></i> <span id="fc-num-${scanId}">0</span> findings
+            </span>
+            <button class="btn-wb btn-wb-sm" id="stop-btn-${scanId}"
+                    style="margin-left:auto;background:rgba(239,68,68,.15);color:#ef4444;border:1px solid rgba(239,68,68,.3);"
+                    onclick="stopScan('${scanId}')">
+                <i class="bi bi-stop-fill"></i> Stop
+            </button>
+        </div>
+        <div class="row g-0">
+            <div class="col-lg-7" style="border-right:1px solid var(--border-color);">
+                <div style="padding:12px 16px;">
+                    <div style="font-size:11px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.6px;margin-bottom:8px;">
+                        <i class="bi bi-terminal"></i> Live Log
+                    </div>
+                    <div class="log-terminal" id="log-${scanId}">
+                        <div class="log-line"><span class="log-info">Scan starting...</span></div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-lg-5">
+                <div style="padding:12px 16px;">
+                    <div style="font-size:11px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.6px;margin-bottom:8px;">
+                        <i class="bi bi-shield-exclamation"></i> Findings
+                    </div>
+                    <div id="findings-${scanId}" style="max-height:280px;overflow-y:auto;">
+                        <div class="radar-placeholder" style="color:var(--text-muted);font-size:12px;text-align:center;padding:20px 0;">
+                            <i class="bi bi-radar" style="font-size:24px;opacity:.3;"></i>
+                            <p style="margin-top:8px;">Scanning for vulnerabilities...</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>`;
+    container.prepend(card);
+
+    // Add row to recent scans table (skip if already rendered by server-side template)
+    const tbody = document.getElementById('recentScansBody');
+    if (tbody && !document.getElementById('row-' + scanId)) {
+        const tr = document.createElement('tr');
+        tr.id = 'row-' + scanId;
+        tr.innerHTML = `
+            <td>
+                <div style="font-weight:600;color:var(--text-main)">${escHtml(target)}</div>
+                <div style="font-size:11px;color:var(--text-muted)">${scanId}</div>
+            </td>
+            <td><span class="sev-badge sev-info">${profile.toUpperCase()}</span></td>
+            <td><span class="sev-badge status-running" id="row-status-${scanId}"><i class="bi bi-hourglass-split"></i> Running</span></td>
+            <td><span class="sev-badge sev-medium" id="row-fc-${scanId}">0</span></td>
+            <td style="color:var(--text-muted);font-size:12px;">${new Date().toISOString().slice(0,16)}</td>
+            <td>
+                <button class="btn-wb btn-wb-sm btn-wb-outline" onclick="scrollToLive('${scanId}')">
+                    <i class="bi bi-eye"></i> Live
+                </button>
+            </td>`;
+        tbody.prepend(tr);
+
+        // Remove empty-state if present
+        const empty = tbody.closest('.wb-card').querySelector('.empty-state');
+        if (empty) empty.remove();
     }
 
-    // Auto-refresh active scans
-    setInterval(() => {
-        if ({{ active_scans|length }} > 0) {
-            location.reload();
+    refreshGlobalStats();
+}
+
+// ── Refresh global stats ──────────────────────────────────────
+function refreshGlobalStats() {
+    // Fast path: active scan count from /api/scans
+    fetch('/api/scans')
+        .then(r => r.json())
+        .then(data => {
+            if (!data.success) return;
+            const active = (data.active_scans || []).filter(s => s.status === 'running').length;
+            document.getElementById('stat-active').textContent    = active;
+            document.getElementById('liveScansCount').textContent = active;
+        })
+        .catch(() => {});
+
+    // Full stats including validation metrics from /api/dashboard-stats
+    fetch('/api/dashboard-stats')
+        .then(r => r.json())
+        .then(data => {
+            if (!data.success) return;
+            document.getElementById('stat-total').textContent    = data.total_scans    || 0;
+            document.getElementById('stat-findings').textContent = data.total_findings || 0;
+            document.getElementById('stat-critical').textContent = data.critical        || 0;
+            const fpEl = document.getElementById('stat-fp');
+            if (fpEl) {
+                fpEl.textContent = data.false_positives || 0;
+                fpEl.style.color = data.false_positives > 0 ? '#ca8a04' : '#6b7280';
+            }
+            const tpEl = document.getElementById('stat-tp');
+            if (tpEl) tpEl.textContent = data.true_positives || 0;
+            const unEl = document.getElementById('stat-unverified');
+            if (unEl) unEl.textContent = data.unverified || 0;
+        })
+        .catch(() => {});
+}
+
+// ── Scroll to live card ───────────────────────────────────────
+function scrollToLive(scanId) {
+    const el = document.getElementById('lsc-' + scanId);
+    if (el) el.scrollIntoView({behavior: 'smooth', block: 'start'});
+}
+
+// ── Stop scan ─────────────────────────────────────────────────
+function stopScan(scanId) {
+    const btn = document.getElementById('stop-btn-' + scanId);
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Stopping...'; }
+    fetch('/api/scan/' + scanId + '/stop', {method:'POST'})
+        .then(r => r.json())
+        .then(d => {
+            if (!d.success) {
+                if (btn) { btn.disabled = false; btn.innerHTML = '<i class="bi bi-stop-fill"></i> Stop'; }
+                alert(d.error || 'Could not stop scan');
+            }
+        })
+        .catch(() => {
+            if (btn) { btn.disabled = false; btn.innerHTML = '<i class="bi bi-stop-fill"></i> Stop'; }
+        });
+}
+
+// ── AI Summary (Recent Scans table row) ───────────────────────
+async function generateAISummaryRow(scanId, btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="bi bi-hourglass-split"></i>';
+    try {
+        const resp = await fetch('/api/ai/summarize-scan', {
+            method:  'POST',
+            headers: {'Content-Type': 'application/json'},
+            body:    JSON.stringify({ scan_id: scanId }),
+        });
+        const data = await resp.json();
+        if (!data.success) throw new Error(data.error || 'AI error');
+
+        const a  = data.analysis;
+        const s  = a.risk_score || 0;
+        const sc = s >= 71 ? '#ef4444' : s >= 41 ? '#f97316' : '#22c55e';
+        const risks = (a.critical_risks  || []).map(r => `<li>${escHtml(r)}</li>`).join('');
+        const recs  = (a.recommendations || []).map(r => `<li>${escHtml(r)}</li>`).join('');
+
+        const panel = document.getElementById('ai-panel-row-' + scanId);
+        if (panel) {
+            panel.innerHTML = `
+                <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
+                    <i class="bi bi-robot" style="color:#a78bfa;"></i>
+                    <span style="font-size:11px;font-weight:700;color:#a78bfa;text-transform:uppercase;letter-spacing:.5px;">AI Security Analysis</span>
+                    <span style="margin-left:auto;font-size:11px;color:var(--text-muted);">
+                        Risk Score: <strong style="color:${sc};">${s}</strong>
+                    </span>
+                </div>
+                <p style="font-size:13px;margin:0 0 10px;color:var(--text-main);line-height:1.5;">${escHtml(a.summary||'')}</p>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+                    <div>
+                        <div style="font-size:10px;font-weight:700;color:#ef4444;text-transform:uppercase;margin-bottom:4px;">⚠ Critical Risks</div>
+                        <ul style="font-size:12px;padding-left:16px;margin:0;color:var(--text-main);">${risks||'<li style="color:var(--text-muted)">None identified</li>'}</ul>
+                    </div>
+                    <div>
+                        <div style="font-size:10px;font-weight:700;color:#16a34a;text-transform:uppercase;margin-bottom:4px;">✓ Recommendations</div>
+                        <ul style="font-size:12px;padding-left:16px;margin:0;color:var(--text-main);">${recs||'<li style="color:var(--text-muted)">No recommendations</li>'}</ul>
+                    </div>
+                </div>`;
         }
-    }, 10000); // Refresh every 10 seconds
+        const row = document.getElementById('ai-summary-row-' + scanId);
+        if (row) row.style.display = '';
+
+        btn.innerHTML = '<i class="bi bi-robot"></i> AI';
+        btn.disabled  = false;
+        btn.style.borderColor = 'rgba(34,197,94,.4)';
+        btn.style.color = '#22c55e';
+    } catch(e) {
+        btn.innerHTML = '<i class="bi bi-robot"></i> AI';
+        btn.disabled  = false;
+        showToast('AI error: ' + escHtml(e.message), 'error');
+    }
+}
+
+// ── AI Summary (Live scan card) ────────────────────────────────
+async function generateAISummary(scanId, btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Generating…';
+    try {
+        const resp = await fetch('/api/ai/summarize-scan', {
+            method:  'POST',
+            headers: {'Content-Type': 'application/json'},
+            body:    JSON.stringify({ scan_id: scanId }),
+        });
+        const data = await resp.json();
+        if (!data.success) throw new Error(data.error || 'AI error');
+
+        const a  = data.analysis;
+        const s  = a.risk_score || 0;
+        const sc = s >= 71 ? '#ef4444' : s >= 41 ? '#f97316' : '#22c55e';
+        const risks = (a.critical_risks   || []).map(r => `<li>${escHtml(r)}</li>`).join('');
+        const recs  = (a.recommendations  || []).map(r => `<li>${escHtml(r)}</li>`).join('');
+
+        // Inject summary panel below live scan card (create if not exists)
+        let panel = document.getElementById('ai-panel-' + scanId);
+        if (!panel) {
+            panel = document.createElement('div');
+            panel.id = 'ai-panel-' + scanId;
+            const lsc = document.getElementById('lsc-' + scanId);
+            if (lsc) lsc.appendChild(panel);
+        }
+        panel.innerHTML = `<div style="padding:16px 20px;border-top:1px solid var(--border-color);">
+            <div style="font-size:11px;font-weight:700;color:var(--accent);text-transform:uppercase;
+                        letter-spacing:.5px;margin-bottom:10px;display:flex;align-items:center;gap:6px;">
+                <i class="bi bi-robot"></i> AI Security Analysis
+            </div>
+            <div style="display:flex;gap:20px;flex-wrap:wrap;align-items:flex-start;">
+                <div style="text-align:center;min-width:72px;">
+                    <div style="font-size:36px;font-weight:800;color:${sc};line-height:1;">${s}</div>
+                    <div style="font-size:10px;color:var(--text-muted);font-weight:700;text-transform:uppercase;">Risk Score</div>
+                </div>
+                <div style="flex:1;min-width:200px;">
+                    <p style="font-size:13px;margin:0 0 12px;line-height:1.55;color:var(--text-main);">
+                        ${escHtml(a.summary || '')}
+                    </p>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+                        <div>
+                            <div style="font-size:10px;font-weight:700;color:var(--sev-critical);
+                                        text-transform:uppercase;margin-bottom:4px;">⚠ Critical Risks</div>
+                            <ul style="font-size:12px;padding-left:16px;margin:0;color:var(--text-main);">
+                                ${risks || '<li style="color:var(--text-muted)">None identified</li>'}
+                            </ul>
+                        </div>
+                        <div>
+                            <div style="font-size:10px;font-weight:700;color:#16a34a;
+                                        text-transform:uppercase;margin-bottom:4px;">✓ Recommendations</div>
+                            <ul style="font-size:12px;padding-left:16px;margin:0;color:var(--text-main);">
+                                ${recs || '<li style="color:var(--text-muted)">No recommendations</li>'}
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>`;
+
+        btn.innerHTML = '<i class="bi bi-robot"></i> Regenerate';
+        btn.disabled  = false;
+    } catch(e) {
+        btn.innerHTML = '<i class="bi bi-robot"></i> AI Summary';
+        btn.disabled  = false;
+        showToast('AI error: ' + escHtml(e.message), 'error');
+    }
+}
+
+// ── HTML escape helper ────────────────────────────────────────
+function escHtml(str) {
+    return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+// ── Poll a running scan for log + findings updates ────────────
+const _pollTimers = {};
+function startScanPolling(scanId) {
+    if (_pollTimers[scanId]) return;   // already polling
+    let seenLogs = 0, seenFindings = 0;
+
+    _pollTimers[scanId] = setInterval(async () => {
+        try {
+            // Sync log lines
+            const logRes  = await fetch('/api/scan/' + scanId + '/log');
+            const logData = await logRes.json();
+            if (logData.success && logData.log) {
+                logData.log.slice(seenLogs).forEach(l => appendLog(scanId, l.level, l.message, l.time));
+                seenLogs = logData.log.length;
+            }
+            // Sync findings
+            const fcRes  = await fetch('/api/scan/' + scanId + '/findings');
+            const fcData = await fcRes.json();
+            if (fcData.success && fcData.findings) {
+                fcData.findings.slice(seenFindings).forEach(f => appendFinding(scanId, f));
+                if (fcData.findings.length > seenFindings) {
+                    updateFindingsCount(scanId, fcData.count || fcData.findings.length);
+                }
+                seenFindings = fcData.findings.length;
+            }
+            // Check if done
+            const scanRes  = await fetch('/api/scan/' + scanId);
+            const scanData = await scanRes.json();
+            if (scanData.success && scanData.scan) {
+                const s = scanData.scan;
+                if (s.status === 'completed') {
+                    clearInterval(_pollTimers[scanId]);
+                    delete _pollTimers[scanId];
+                    markComplete(scanId, s.findings_count, s.report_dir);
+                    appendLog(scanId, 'success', 'Scan completed! Found ' + (s.findings_count || 0) + ' issue(s).', '');
+                    hideScanStopBtn(scanId);
+                } else if (s.status === 'failed' || s.status === 'stopped') {
+                    clearInterval(_pollTimers[scanId]);
+                    delete _pollTimers[scanId];
+                    markFailed(scanId, s.error || (s.status === 'stopped' ? 'Stopped by user' : 'Unknown error'));
+                    appendLog(scanId, 'error', s.status === 'stopped' ? 'Scan stopped by user.' : 'Scan failed.', '');
+                    hideScanStopBtn(scanId);
+                }
+            }
+        } catch (e) { /* network hiccup */ }
+    }, 3000);
+}
+
+function hideScanStopBtn(scanId) {
+    const btn = document.getElementById('stop-btn-' + scanId);
+    if (btn) btn.style.display = 'none';
+}
+
+// ── WebSocket event handlers ──────────────────────────────────
+socket.on('scan_started', function(data) {
+    createLiveScanCard(data.scan_id, data.target, data.profile);
+    startScanPolling(data.scan_id);
+});
+
+socket.on('scan_log', function(data) {
+    appendLog(data.scan_id, data.level, data.message, data.time);
+});
+
+socket.on('scan_finding', function(data) {
+    appendFinding(data.scan_id, data);
+    const count = (parseInt(document.getElementById('fc-num-' + data.scan_id)?.textContent || 0)) + 1;
+    updateFindingsCount(data.scan_id, count);
+});
+
+socket.on('scan_completed', function(data) {
+    if (_pollTimers[data.scan_id]) { clearInterval(_pollTimers[data.scan_id]); delete _pollTimers[data.scan_id]; }
+    markComplete(data.scan_id, data.findings_count, data.report_dir);
+    appendLog(data.scan_id, 'success', 'Scan completed! Found ' + data.findings_count + ' issue(s).', '');
+    hideScanStopBtn(data.scan_id);
+});
+
+socket.on('scan_failed', function(data) {
+    if (_pollTimers[data.scan_id]) { clearInterval(_pollTimers[data.scan_id]); delete _pollTimers[data.scan_id]; }
+    markFailed(data.scan_id, data.error);
+    appendLog(data.scan_id, 'error', 'Scan failed: ' + (data.error || 'Unknown error'), '');
+    hideScanStopBtn(data.scan_id);
+});
+
+// ── On load: sync dashboard via REST API (works with cache too) ──
+async function syncDashboard() {
+    try {
+        const res  = await fetch('/api/scans');
+        const data = await res.json();
+        if (!data.success) return;
+
+        const runningScans = (data.active_scans || []).filter(s => s.status === 'running');
+
+        // Show or hide live section
+        const section = document.getElementById('liveScansSection');
+        if (runningScans.length > 0) {
+            section.style.display = '';
+        }
+
+        // Update counter badge
+        document.getElementById('liveScansCount').textContent = runningScans.length;
+
+        // For each running scan, create card if missing + restore state
+        for (const scan of runningScans) {
+            if (!document.getElementById('lsc-' + scan.id)) {
+                createLiveScanCard(scan.id, scan.target, scan.profile || 'custom');
+            }
+
+            // Restore all stored log lines immediately
+            try {
+                const lr = await fetch('/api/scan/' + scan.id + '/log');
+                const ld = await lr.json();
+                if (ld.success && ld.log && ld.log.length) {
+                    const el = document.getElementById('log-' + scan.id);
+                    if (el) {
+                        el.innerHTML = '';
+                        ld.log.forEach(l => appendLog(scan.id, l.level, l.message, l.time));
+                    }
+                }
+            } catch(e) {}
+
+            // Restore all stored findings immediately
+            try {
+                const fr = await fetch('/api/scan/' + scan.id + '/findings');
+                const fd = await fr.json();
+                if (fd.success && fd.findings && fd.findings.length) {
+                    const el = document.getElementById('findings-' + scan.id);
+                    if (el) {
+                        el.innerHTML = '';
+                        fd.findings.forEach(f => appendFinding(scan.id, f));
+                    }
+                    updateFindingsCount(scan.id, fd.count || fd.findings.length);
+                }
+            } catch(e) {}
+
+            // Start live polling (3s interval for new lines)
+            startScanPolling(scan.id);
+        }
+
+        // Update stat counters via dashboard-stats API
+        document.getElementById('stat-active').textContent = runningScans.length;
+        refreshGlobalStats();
+
+    } catch(e) { console.error('syncDashboard:', e); }
+}
+
+// Run immediately on every page load — no Jinja2, always fresh from API
+syncDashboard();
+
+// ── Executive charts ─────────────────────────────────────────
+async function initCharts() {
+    if (typeof Chart === 'undefined') return;
+    try {
+        const r = await fetch('/api/stats');
+        const d = await r.json();
+        if (!d.success) return;
+        const sev = d.stats?.severity_breakdown || {};
+        const hasData = sev.critical || sev.high || sev.medium || sev.low || sev.info;
+        if (!hasData) return;
+
+        document.getElementById('chartsRow').style.display = '';
+
+        // Severity donut chart
+        new Chart(document.getElementById('sevDonut'), {
+            type: 'doughnut',
+            data: {
+                labels: ['Critical', 'High', 'Medium', 'Low', 'Info'],
+                datasets: [{
+                    data: [sev.critical||0, sev.high||0, sev.medium||0, sev.low||0, sev.info||0],
+                    backgroundColor: ['#dc2626', '#ea580c', '#ca8a04', '#2563eb', '#6b7280'],
+                    borderWidth: 0,
+                    hoverOffset: 4,
+                }]
+            },
+            options: {
+                cutout: '65%',
+                plugins: {
+                    legend: {
+                        position: 'right',
+                        labels: { color: '#94a3b8', font: { size: 11 }, boxWidth: 12 },
+                    }
+                }
+            }
+        });
+
+        // Risk trend line chart — score per scan (last 10)
+        const scans = {{ scan_history | tojson }};
+        const last10 = scans.slice(-10);
+        const labels = last10.map(s => (s.id || '').slice(-8) || '?');
+        const weights = { critical: 40, high: 15, medium: 8, low: 2, info: 0 };
+        const scores = last10.map(s => {
+            const findings = s.findings || [];
+            return findings.reduce((sum, f) => sum + (weights[f.severity] || 0), 0);
+        });
+
+        new Chart(document.getElementById('riskTrend'), {
+            type: 'line',
+            data: {
+                labels,
+                datasets: [{
+                    label: 'Risk Score',
+                    data: scores,
+                    borderColor: '#7c3aed',
+                    backgroundColor: 'rgba(124,58,237,.12)',
+                    tension: 0.3,
+                    fill: true,
+                    pointRadius: 4,
+                    pointBackgroundColor: '#7c3aed',
+                }]
+            },
+            options: {
+                plugins: { legend: { display: false } },
+                scales: {
+                    x: { ticks: { color: '#64748b', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,.05)' } },
+                    y: { ticks: { color: '#64748b', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,.05)' }, beginAtZero: true },
+                }
+            }
+        });
+    } catch(e) { console.warn('Charts init failed:', e); }
+}
+initCharts();
 </script>
 {% endblock %}

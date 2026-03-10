@@ -1,0 +1,1873 @@
+{% extends "base.html" %}
+
+{% block title %}AI Assistant — WebBox{% endblock %}
+{% block topbar_icon %}robot{% endblock %}
+{% block topbar_title %}AI Assistant{% endblock %}
+
+{% block extra_css %}
+<style>
+/* ── AI page layout ─────────────────────────────────────────── */
+.ai-page-grid {
+    display: grid;
+    grid-template-columns: 270px 1fr;
+    gap: 20px;
+    height: calc(100vh - var(--topbar-h) - 48px);
+    min-height: 500px;
+}
+@media (max-width: 900px) {
+    .ai-page-grid { grid-template-columns: 1fr; height: auto; }
+}
+
+/* ── Context sidebar ─────────────────────────────────────────── */
+.ai-sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+.ai-sidebar-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 14px;
+    padding: 16px;
+}
+.ai-sidebar-card h6 {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .6px;
+    color: var(--text-muted);
+    margin: 0 0 10px;
+}
+.ai-sidebar-card select,
+.ai-sidebar-card input[type=text] {
+    width: 100%;
+    padding: 7px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    font-size: 13px;
+    background: #fff;
+    color: var(--text-main);
+    outline: none;
+}
+.ai-sidebar-card select:focus,
+.ai-sidebar-card input:focus {
+    border-color: var(--accent);
+}
+.quick-btns {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 2px;
+}
+.quick-btn {
+    background: rgba(124,58,237,.08);
+    color: var(--accent);
+    border: 1px solid rgba(124,58,237,.2);
+    border-radius: 8px;
+    padding: 7px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    transition: background .15s;
+}
+.quick-btn:hover { background: rgba(124,58,237,.16); }
+
+/* ── Status dot ─────────────────────────────────────────────── */
+.ai-status-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+}
+.ai-status-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #6b7280;
+    flex-shrink: 0;
+    transition: background .3s;
+}
+.ai-status-dot.online  { background: #22c55e; animation: pulseDot 2s infinite; }
+.ai-status-dot.offline { background: #ef4444; }
+@keyframes pulseDot {
+    0%,100% { box-shadow: 0 0 0 0 rgba(34,197,94,.4); }
+    50%      { box-shadow: 0 0 0 5px rgba(34,197,94,0); }
+}
+
+/* ── Chat panel ──────────────────────────────────────────────── */
+.ai-chat-panel {
+    display: flex;
+    flex-direction: column;
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 14px;
+    overflow: hidden;
+}
+.ai-chat-header {
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--border-color);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+}
+.ai-chat-header h5 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text-main);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.ai-messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+.ai-msg {
+    display: flex;
+    gap: 10px;
+    max-width: 92%;
+}
+.ai-msg-user { align-self: flex-end; flex-direction: row-reverse; }
+.ai-msg-avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    flex-shrink: 0;
+}
+.ai-msg-user .ai-msg-avatar {
+    background: var(--accent);
+    color: #fff;
+}
+.ai-msg-ai .ai-msg-avatar {
+    background: rgba(124,58,237,.12);
+    color: var(--accent);
+}
+.ai-msg-bubble {
+    padding: 10px 14px;
+    border-radius: 12px;
+    font-size: 13px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+.ai-msg-user .ai-msg-bubble {
+    background: var(--accent);
+    color: #fff;
+    border-bottom-right-radius: 4px;
+}
+.ai-msg-ai .ai-msg-bubble {
+    background: #f8f9ff;
+    color: var(--text-main);
+    border: 1px solid rgba(124,58,237,.1);
+    border-bottom-left-radius: 4px;
+}
+
+/* Typing dots */
+.typing-dots {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 12px;
+}
+.typing-dots span {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    opacity: .4;
+    animation: dot-pulse .8s ease-in-out infinite;
+}
+.typing-dots span:nth-child(2) { animation-delay: .15s; }
+.typing-dots span:nth-child(3) { animation-delay: .30s; }
+@keyframes dot-pulse {
+    0%,80%,100% { opacity: .4; transform: scale(1); }
+    40%         { opacity: 1;  transform: scale(1.25); }
+}
+
+/* Chat input area */
+.ai-input-area {
+    padding: 14px 16px;
+    border-top: 1px solid var(--border-color);
+    display: flex;
+    gap: 10px;
+    align-items: flex-end;
+    flex-shrink: 0;
+}
+.ai-input-area textarea {
+    flex: 1;
+    padding: 9px 12px;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    font-size: 13px;
+    resize: none;
+    outline: none;
+    font-family: inherit;
+    line-height: 1.4;
+    max-height: 120px;
+    overflow-y: auto;
+    background: #fff;
+    color: var(--text-main);
+    transition: border-color .15s;
+}
+.ai-input-area textarea:focus { border-color: var(--accent); }
+.ai-send-btn {
+    background: linear-gradient(135deg, var(--accent) 0%, #5b21b6 100%);
+    color: #fff;
+    border: none;
+    border-radius: 10px;
+    padding: 9px 16px;
+    font-size: 14px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    transition: opacity .2s;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+.ai-send-btn:hover   { opacity: .88; }
+.ai-send-btn:disabled { opacity: .45; cursor: wait; }
+
+/* Risk score gauge */
+.risk-score-wrap {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    background: #f8f9ff;
+    border-radius: 10px;
+    border: 1px solid rgba(124,58,237,.1);
+    margin-top: 6px;
+}
+.risk-score-num {
+    font-size: 36px;
+    font-weight: 800;
+    line-height: 1;
+    min-width: 50px;
+}
+.risk-score-label {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    letter-spacing: .5px;
+    margin-top: 2px;
+}
+
+/* Empty state */
+.chat-empty {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-muted);
+    text-align: center;
+    padding: 40px 20px;
+}
+.chat-empty i { font-size: 48px; opacity: .2; }
+.chat-empty p { margin-top: 12px; font-size: 14px; }
+
+/* ── Evidence Card ─────────────────────────────────────── */
+.evidence-card {
+    font-size: 13px;
+    line-height: 1.5;
+    width: 100%;
+}
+.ev-status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 12px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .5px;
+    margin-bottom: 10px;
+}
+.ev-confirmed    { background:rgba(239,68,68,.15);  color:#ef4444; }
+.ev-not_vulnerable { background:rgba(34,197,94,.15); color:#22c55e; }
+.ev-inconclusive { background:rgba(249,115,22,.15); color:#f97316; }
+.ev-error        { background:rgba(107,114,128,.15); color:#6b7280; }
+.ev-section {
+    margin-top: 10px;
+}
+.ev-section-title {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .5px;
+    color: var(--text-muted);
+    margin-bottom: 4px;
+}
+.ev-code {
+    background: #f1f3f9;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 11px;
+    white-space: pre-wrap;
+    word-break: break-all;
+    max-height: 120px;
+    overflow-y: auto;
+    color: var(--text-main);
+}
+.ev-proof {
+    background: rgba(124,58,237,.06);
+    border-left: 3px solid var(--accent);
+    border-radius: 0 6px 6px 0;
+    padding: 8px 12px;
+    font-size: 12px;
+    color: var(--text-main);
+}
+.ev-sensitive-block {
+    background: rgba(239,68,68,.07);
+    border: 1px solid rgba(239,68,68,.2);
+    border-radius: 8px;
+    padding: 10px 12px;
+}
+.ev-sensitive-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    padding: 3px 0;
+}
+.ev-sensitive-item .ev-type {
+    font-weight: 700;
+    font-size: 10px;
+    text-transform: uppercase;
+    color: #dc2626;
+    min-width: 100px;
+}
+.ev-sensitive-item .ev-preview {
+    font-family: monospace;
+    font-size: 11px;
+    color: #374151;
+    background: rgba(0,0,0,.04);
+    padding: 1px 6px;
+    border-radius: 4px;
+}
+.ev-divider {
+    border: none;
+    border-top: 1px solid var(--border-color);
+    margin: 12px 0;
+}
+.ev-ai-section h6 {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .5px;
+    margin: 0 0 5px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+.ev-ai-block {
+    background: #f8f9ff;
+    border: 1px solid rgba(124,58,237,.1);
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+@media (max-width: 700px) { .ev-ai-block { grid-template-columns: 1fr; } }
+.ev-ai-item h6 { color: var(--accent); }
+.ev-ai-item p  { font-size: 12px; margin: 0; }
+.ev-sev-badge {
+    display: inline-flex;
+    padding: 2px 10px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+}
+.ev-sev-critical { background:rgba(220,38,38,.15); color:#dc2626; }
+.ev-sev-high     { background:rgba(234,88,12,.15);  color:#ea580c; }
+.ev-sev-medium   { background:rgba(202,138,4,.15);  color:#ca8a04; }
+.ev-sev-low      { background:rgba(22,163,74,.15);  color:#16a34a; }
+.ev-sev-info     { background:rgba(59,130,246,.15); color:#3b82f6; }
+
+/* ── Formatted command badge ─────────────────────────────── */
+.cmd-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #0f172a;
+    color: #a5f3fc;
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 11px;
+    margin-bottom: 10px;
+    flex-wrap: wrap;
+}
+.cmd-badge .cmd-key { color: #94a3b8; }
+.cmd-badge .cmd-val { color: #a5f3fc; font-weight: 700; }
+.cmd-badge .cmd-sep { color: #475569; }
+
+/* ── Deep Analysis Card ──────────────────────────────────── */
+.deep-analysis-card {
+    font-size: 13px;
+    line-height: 1.5;
+    width: 100%;
+}
+.da-section {
+    margin-top: 14px;
+}
+.da-section-title {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .5px;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+.da-confirmed-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.da-confirmed-item {
+    background: #fff5f5;
+    border: 1px solid rgba(220,38,38,.2);
+    border-left: 3px solid #dc2626;
+    border-radius: 0 8px 8px 0;
+    padding: 10px 12px;
+}
+.da-confirmed-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+    flex-wrap: wrap;
+}
+.da-conf-score {
+    margin-left: auto;
+    font-size: 10px;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+.da-fp-box {
+    background: #fffbeb;
+    border: 1px solid rgba(202,138,4,.25);
+    border-radius: 8px;
+    padding: 12px 14px;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 12px;
+    align-items: start;
+}
+.da-fp-pct {
+    font-size: 32px;
+    font-weight: 800;
+    color: #ca8a04;
+    line-height: 1;
+    text-align: center;
+    min-width: 54px;
+}
+.da-fp-pct span { font-size: 14px; font-weight: 400; }
+.da-fp-detail { font-size: 12px; }
+.da-fp-modules { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px; }
+.da-fp-mod-tag {
+    background: rgba(202,138,4,.12);
+    color: #ca8a04;
+    border-radius: 10px;
+    padding: 1px 8px;
+    font-size: 10px;
+    font-weight: 600;
+}
+.da-next-item {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 8px;
+    align-items: start;
+    padding: 8px 10px;
+    background: #f8f9ff;
+    border: 1px solid rgba(124,58,237,.08);
+    border-radius: 8px;
+    margin-bottom: 6px;
+}
+.da-next-item .prio-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    margin-top: 5px;
+    flex-shrink: 0;
+}
+.prio-high   { background: #ef4444; }
+.prio-medium { background: #f97316; }
+.prio-low    { background: #22c55e; }
+.da-tool-tag {
+    background: rgba(124,58,237,.12);
+    color: var(--accent);
+    border-radius: 10px;
+    padding: 1px 8px;
+    font-size: 10px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+/* ── Scan Analysis Card ──────────────────────────────────── */
+.scan-analysis-card {
+    font-size: 13px;
+    line-height: 1.5;
+    width: 100%;
+}
+.sa-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+}
+.sa-risk-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 12px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .5px;
+}
+.sa-risk-critical { background:rgba(220,38,38,.15); color:#dc2626; }
+.sa-risk-high     { background:rgba(234,88,12,.15);  color:#ea580c; }
+.sa-risk-medium   { background:rgba(202,138,4,.15);  color:#ca8a04; }
+.sa-risk-low      { background:rgba(22,163,74,.15);  color:#16a34a; }
+.sa-risk-informational { background:rgba(59,130,246,.15); color:#3b82f6; }
+.sa-section {
+    margin-top: 14px;
+}
+.sa-section-title {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .5px;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+.sa-port-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 6px;
+}
+.sa-port-item {
+    background: #f1f3f9;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 11px;
+    font-family: monospace;
+}
+.sa-port-item .port-num { font-weight: 700; color: var(--accent); }
+.sa-vuln-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.sa-vuln-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    background: #f8f9ff;
+    border: 1px solid rgba(124,58,237,.08);
+    border-radius: 8px;
+    padding: 8px 10px;
+}
+.sa-vuln-sev {
+    font-size: 9px;
+    font-weight: 700;
+    text-transform: uppercase;
+    padding: 2px 7px;
+    border-radius: 10px;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+.sa-sev-critical { background:rgba(220,38,38,.15); color:#dc2626; }
+.sa-sev-high     { background:rgba(234,88,12,.15);  color:#ea580c; }
+.sa-sev-medium   { background:rgba(202,138,4,.15);  color:#ca8a04; }
+.sa-sev-low      { background:rgba(22,163,74,.15);  color:#16a34a; }
+.sa-sev-info     { background:rgba(59,130,246,.15); color:#3b82f6; }
+.sa-next-tests {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.sa-next-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    font-size: 12px;
+    padding: 4px 0;
+}
+.sa-next-item i { color: var(--accent); flex-shrink: 0; margin-top: 2px; }
+.sa-services-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.sa-service-tag {
+    background: rgba(124,58,237,.1);
+    color: var(--accent);
+    border: 1px solid rgba(124,58,237,.2);
+    border-radius: 12px;
+    padding: 2px 10px;
+    font-size: 11px;
+    font-weight: 600;
+}
+.sa-summary-box {
+    background: #f8f9ff;
+    border: 1px solid rgba(124,58,237,.1);
+    border-left: 3px solid var(--accent);
+    border-radius: 0 8px 8px 0;
+    padding: 10px 14px;
+    font-size: 13px;
+    color: var(--text-main);
+    line-height: 1.55;
+}
+.sa-score-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.sa-score-num {
+    font-size: 32px;
+    font-weight: 800;
+    line-height: 1;
+    min-width: 44px;
+}
+
+/* Exploit quick buttons */
+.quick-btn.exploit-btn {
+    background: rgba(239,68,68,.07);
+    color: #dc2626;
+    border-color: rgba(239,68,68,.2);
+}
+.quick-btn.exploit-btn:hover { background: rgba(239,68,68,.13); }
+.quick-section-divider {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .6px;
+    color: var(--text-muted);
+    margin: 8px 0 4px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-color);
+}
+
+/* ── Attack path flow ──────────────────────────────────────── */
+.ap-card { background: #0b1120; border: 1px solid #1e3a5f; border-radius: 10px;
+           padding: 14px 16px; margin-bottom: 12px; }
+.ap-card-header { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.ap-chain-score { margin-left: auto; font-size: 11px; color: var(--text-muted); }
+.ap-chain { display: flex; align-items: stretch; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.ap-step  { background: #1e293b; border: 1px solid #334155; border-radius: 8px;
+            padding: 10px 14px; min-width: 140px; flex: 1; position: relative; }
+.ap-step-num { display: inline-flex; align-items: center; justify-content: center;
+               width: 22px; height: 22px; border-radius: 50%; background: #7c3aed;
+               color: #fff; font-size: 11px; font-weight: 700; margin-bottom: 5px; }
+.ap-step-title { font-size: 12px; font-weight: 600; color: #e2e8f0; margin-bottom: 3px; }
+.ap-step-action { font-size: 11px; color: var(--text-muted); }
+.ap-step-impact { font-size: 10px; color: #7c3aed; margin-top: 4px; }
+.ap-arrow { color: #475569; font-size: 18px; align-self: center; padding: 0 2px; flex-shrink: 0; }
+.ap-impact-box { background: rgba(239,68,68,.1); border: 1px solid #ef4444;
+                 border-radius: 6px; padding: 10px 12px; margin-top: 8px; font-size: 12px; }
+.ap-impact-box strong { color: #ef4444; }
+.ap-score-bar { height: 4px; background: #1e293b; border-radius: 2px; margin: 6px 0; }
+.ap-score-fill { height: 100%; border-radius: 2px; background: linear-gradient(90deg, #7c3aed, #ef4444); }
+.ap-entry-points { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ap-entry-tag { background: rgba(239,68,68,.12); border: 1px solid rgba(239,68,68,.3);
+                color: #fca5a5; border-radius: 4px; padding: 2px 8px; font-size: 11px; }
+
+/* ── Pentester memory panel ────────────────────────────────── */
+.memory-panel { background: #0d1829; border: 1px solid #1e3a5f; border-radius: 8px;
+                padding: 12px 14px; margin-top: 10px; font-size: 12px; }
+.memory-panel h6 { font-size: 10px; font-weight: 700; text-transform: uppercase;
+                   letter-spacing: .6px; color: var(--text-muted); margin: 0 0 8px; }
+.memory-tag { background: #1e3a5f; color: #93c5fd; border-radius: 4px;
+              padding: 2px 8px; margin: 2px; display: inline-block; }
+.memory-vuln-row { display: flex; gap: 8px; align-items: center;
+                   padding: 4px 0; border-bottom: 1px solid #1e293b; font-size: 11px; }
+.memory-vuln-row:last-child { border-bottom: none; }
+
+/* ── Scanner agreement badge ───────────────────────────────── */
+.agree-badge-2 { background: #16a34a; color: #fff; border-radius: 4px;
+                 padding: 1px 6px; font-size: 10px; font-weight: 700; }
+.agree-badge-3 { background: #d97706; color: #fff; border-radius: 4px;
+                 padding: 1px 6px; font-size: 10px; font-weight: 700; }
+</style>
+{% endblock %}
+
+{% block content %}
+
+<!-- ── PAGE HEADER ─────────────────────────────────────────── -->
+<div class="wb-page-header d-flex align-items-center justify-content-between" style="margin-bottom:16px;">
+    <div>
+        <h1><i class="bi bi-robot"></i> AI Security Assistant</h1>
+        <p>Powered by local Ollama LLM &mdash; your data never leaves the server</p>
+    </div>
+    <div class="ai-status-row">
+        <span class="ai-status-dot" id="headerDot"></span>
+        <span id="headerStatus" style="color:var(--text-muted);font-size:13px;">Checking Ollama…</span>
+    </div>
+</div>
+
+<!-- ── MAIN GRID ──────────────────────────────────────────── -->
+<div class="ai-page-grid">
+
+    <!-- ── LEFT SIDEBAR ─────────────────────────────────── -->
+    <div class="ai-sidebar">
+
+        <!-- Scan context -->
+        <div class="ai-sidebar-card">
+            <h6><i class="bi bi-crosshair"></i> Scan Context</h6>
+            <select id="scanSel" onchange="onScanChange()" style="margin-bottom:8px;">
+                <option value="">— No scan context —</option>
+            </select>
+            <div id="scanMeta" style="font-size:11px;color:var(--text-muted);display:none;"></div>
+        </div>
+
+        <!-- Quick prompts -->
+        <div class="ai-sidebar-card">
+            <h6><i class="bi bi-lightning-fill"></i> Quick Actions</h6>
+            <div class="quick-btns">
+                <button class="quick-btn" onclick="quickPrompt('Analyze this scan and identify the most critical security issues.')">
+                    <i class="bi bi-shield-exclamation"></i> Analyze Scan
+                </button>
+                <button class="quick-btn" onclick="quickPrompt('Summarize the key findings from this scan in plain language.')">
+                    <i class="bi bi-file-text"></i> Summarize Findings
+                </button>
+                <button class="quick-btn" onclick="quickPrompt('What are the most urgent remediation steps based on the findings?')">
+                    <i class="bi bi-tools"></i> Remediation Plan
+                </button>
+                <button class="quick-btn" onclick="quickPrompt('What additional security tests should I run based on these results?')">
+                    <i class="bi bi-plus-circle"></i> Suggest Next Tests
+                </button>
+                <button class="quick-btn" onclick="quickPrompt('Which findings are most likely to be false positives and why?')">
+                    <i class="bi bi-slash-circle"></i> Review False Positives
+                </button>
+                <button class="quick-btn" onclick="requestRiskScore()">
+                    <i class="bi bi-speedometer2"></i> Calculate Risk Score
+                </button>
+
+                <div class="quick-section-divider">🤖 AI Analysis</div>
+
+                <button class="quick-btn" onclick="quickPrompt('analyze findings and detect confirmed vulnerabilities')">
+                    <i class="bi bi-search"></i> Analyze Findings
+                </button>
+                <button class="quick-btn" onclick="quickPrompt('show true positives and confirmed vulnerabilities')">
+                    <i class="bi bi-patch-check-fill"></i> Show True Positives
+                </button>
+                <button class="quick-btn" onclick="quickPrompt('reduce false positives and review uncertain findings')">
+                    <i class="bi bi-slash-circle"></i> Reduce False Positives
+                </button>
+                <button class="quick-btn" onclick="quickPrompt('summarize vulnerabilities and risk level')">
+                    <i class="bi bi-file-earmark-bar-graph"></i> Risk Summary
+                </button>
+                <button class="quick-btn" onclick="quickPrompt('recommended next steps for this scan')">
+                    <i class="bi bi-arrow-right-circle-fill"></i> Next Steps
+                </button>
+
+                <div class="quick-section-divider">🔍 Launch Scans</div>
+
+                <button class="quick-btn" onclick="quickScanPrompt('nmap', 'run nmap scan on ')">
+                    <i class="bi bi-diagram-3"></i> Nmap Port Scan
+                </button>
+                <button class="quick-btn" onclick="quickScanPrompt('nikto', 'run nikto scan on ')">
+                    <i class="bi bi-server"></i> Nikto Web Scan
+                </button>
+                <button class="quick-btn" onclick="quickScanPrompt('nuclei', 'run nuclei scan on ')">
+                    <i class="bi bi-bug"></i> Nuclei CVE Scan
+                </button>
+                <button class="quick-btn" onclick="quickScanPrompt('vuln', 'start full vulnerability scan on ')">
+                    <i class="bi bi-shield-exclamation"></i> Full Vuln Scan
+                </button>
+                <button class="quick-btn" onclick="quickScanPrompt('sqlmap', 'run sqlmap scan on ')">
+                    <i class="bi bi-database-fill-x"></i> SQLMap Scan
+                </button>
+
+                <div class="quick-section-divider">🔗 Attack Intelligence</div>
+
+                <button class="quick-btn" onclick="requestAttackPaths()" style="background:rgba(124,58,237,.12);border-color:rgba(124,58,237,.3);">
+                    <i class="bi bi-diagram-2-fill"></i> Detect Attack Chains
+                </button>
+                <button class="quick-btn" onclick="requestMemory()" style="background:rgba(59,130,246,.08);border-color:rgba(59,130,246,.2);color:#60a5fa;">
+                    <i class="bi bi-brain"></i> AI Memory
+                </button>
+
+                <div class="quick-section-divider">⚡ PoC Verification</div>
+
+                <button class="quick-btn exploit-btn" onclick="quickPrompt('exploit sql injection')">
+                    <i class="bi bi-database-fill-x"></i> SQL Injection PoC
+                </button>
+                <button class="quick-btn exploit-btn" onclick="quickPrompt('verify ssrf vulnerability')">
+                    <i class="bi bi-arrow-repeat"></i> SSRF Verify
+                </button>
+                <button class="quick-btn exploit-btn" onclick="quickPrompt('test idor vulnerability')">
+                    <i class="bi bi-person-fill-lock"></i> IDOR Test
+                </button>
+                <button class="quick-btn exploit-btn" onclick="quickPrompt('check for exposed sensitive files')">
+                    <i class="bi bi-file-earmark-lock-fill"></i> Exposed Files
+                </button>
+                <button class="quick-btn exploit-btn" onclick="quickPrompt('test cors misconfiguration')">
+                    <i class="bi bi-globe2"></i> CORS Check
+                </button>
+            </div>
+        </div>
+
+        <!-- Model selector -->
+        <div class="ai-sidebar-card">
+            <h6><i class="bi bi-cpu"></i> Model</h6>
+            <select id="modelSel">
+                <option value="llama3">llama3 (default)</option>
+                <option value="mistral">mistral</option>
+                <option value="llama2">llama2</option>
+                <option value="codellama">codellama</option>
+            </select>
+            <div style="margin-top:10px;display:flex;gap:6px;">
+                <button class="btn-wb btn-wb-sm btn-wb-outline" onclick="clearChat()" style="flex:1;">
+                    <i class="bi bi-trash"></i> Clear
+                </button>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- ── CHAT PANEL ──────────────────────────────────── -->
+    <div class="ai-chat-panel">
+        <div class="ai-chat-header">
+            <h5>
+                <i class="bi bi-chat-dots-fill" style="color:var(--accent);"></i>
+                Security Chat
+            </h5>
+            <span id="streamingIndicator" style="display:none;font-size:12px;color:var(--accent);">
+                <i class="bi bi-hourglass-split"></i> Generating…
+            </span>
+        </div>
+
+        <!-- Messages area -->
+        <div class="ai-messages" id="chatMessages">
+            <div class="chat-empty" id="chatEmpty">
+                <i class="bi bi-robot"></i>
+                <p>Ask me anything about your security scan results.<br>
+                Select a scan context on the left for best results.</p>
+            </div>
+        </div>
+
+        <!-- Input area -->
+        <div class="ai-input-area">
+            <textarea id="chatInput" rows="1"
+                placeholder="Ask about findings, or type: 'run nmap on example.com' · 'run nikto scan' · 'run nuclei scan'…"
+                onkeydown="onInputKey(event)"
+                oninput="autoResize(this)"></textarea>
+            <button class="ai-send-btn" id="sendBtn" onclick="sendMessage()">
+                <i class="bi bi-send-fill"></i> Send
+            </button>
+        </div>
+    </div>
+
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// ── State ────────────────────────────────────────────────
+let _scanning   = false;
+let _scanList   = [];
+let _ollamaOk   = false;
+
+// ── On load ──────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+    checkStatus();
+    loadScans();
+});
+
+// ── Ollama status ────────────────────────────────────────
+async function checkStatus() {
+    try {
+        const resp = await fetch('/api/ai/status');
+        const data = await resp.json();
+        _ollamaOk = data.available;
+
+        const dot   = document.getElementById('headerDot');
+        const label = document.getElementById('headerStatus');
+        if (data.available) {
+            dot.className   = 'ai-status-dot online';
+            label.textContent = `Ollama ● Online  (${data.model})`;
+            label.style.color = '#15803d';
+        } else {
+            dot.className   = 'ai-status-dot offline';
+            label.textContent = 'Ollama ✗ Offline — run: ollama serve';
+            label.style.color = '#dc2626';
+        }
+
+        // Populate model dropdown with installed models
+        if (data.models && data.models.length > 0) {
+            const sel = document.getElementById('modelSel');
+            sel.innerHTML = '';
+            data.models.forEach(m => {
+                const opt = document.createElement('option');
+                opt.value       = m;
+                opt.textContent = m;
+                if (m === data.model) opt.selected = true;
+                sel.appendChild(opt);
+            });
+        }
+    } catch(e) {
+        document.getElementById('headerStatus').textContent = 'Cannot reach /api/ai/status';
+    }
+}
+
+// ── Load scan list ────────────────────────────────────────
+async function loadScans() {
+    try {
+        const resp = await fetch('/api/scans');
+        const data = await resp.json();
+        if (!data.success) return;
+
+        _scanList = [
+            ...(data.active_scans || []),
+            ...(data.scan_history  || []),
+        ];
+
+        const sel = document.getElementById('scanSel');
+        _scanList.forEach(s => {
+            const opt = document.createElement('option');
+            opt.value = s.id;
+            opt.dataset.target = s.target || '';
+            const status = s.status === 'running' ? ' [LIVE]' : '';
+            opt.textContent = `${s.target}${status} (${s.id})`;
+            sel.appendChild(opt);
+        });
+    } catch(e) { /* ignore */ }
+}
+
+function onScanChange() {
+    const scanId = document.getElementById('scanSel').value;
+    const meta   = document.getElementById('scanMeta');
+    if (!scanId) { meta.style.display = 'none'; return; }
+
+    const scan = _scanList.find(s => s.id === scanId);
+    if (!scan) { meta.style.display = 'none'; return; }
+
+    meta.style.display = '';
+    const fc = scan.findings_count || (scan.findings ? scan.findings.length : 0);
+    meta.innerHTML = `
+        <b>${_esc(scan.target)}</b><br>
+        Profile: ${scan.profile || '—'} &nbsp;|&nbsp; Findings: ${fc}<br>
+        Status: <span style="color:${scan.status==='running'?'#f97316':'#16a34a'}">${scan.status}</span>
+    `;
+}
+
+// ── Chat ──────────────────────────────────────────────────
+function onInputKey(e) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+    }
+}
+
+function autoResize(el) {
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, 120) + 'px';
+}
+
+async function sendMessage() {
+    if (_scanning) return;
+    const input   = document.getElementById('chatInput');
+    const prompt  = input.value.trim();
+    if (!prompt) return;
+
+    // Append user bubble
+    appendMessage('user', prompt);
+    input.value = '';
+    input.style.height = 'auto';
+
+    // Remove empty state
+    document.getElementById('chatEmpty')?.remove();
+
+    // Create AI bubble (empty, will stream into it)
+    const aiId     = 'ai-msg-' + Date.now();
+    const aiDiv    = appendMessage('ai', '', aiId);
+    const bubbleEl = aiDiv.querySelector('.ai-msg-bubble');
+    bubbleEl.innerHTML = `<div class="typing-dots"><span></span><span></span><span></span></div>`;
+
+    _scanning = true;
+    document.getElementById('sendBtn').disabled = true;
+    document.getElementById('streamingIndicator').style.display = '';
+
+    const scanId = document.getElementById('scanSel').value;
+    const model  = document.getElementById('modelSel').value;
+
+    let fullText = '';
+
+    try {
+        const resp = await fetch('/api/ai/chat?stream=1', {
+            method:  'POST',
+            headers: {'Content-Type': 'application/json'},
+            body:    JSON.stringify({ prompt, scan_id: scanId, model }),
+        });
+
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        if (!resp.body) throw new Error('No response body');
+
+        // ── Detect exploit_result (JSON) vs regular SSE stream ───────────
+        const ct = resp.headers.get('Content-Type') || '';
+        if (ct.includes('application/json')) {
+            const data = await resp.json();
+            if (data.type === 'exploit_result') {
+                // Remove the typing-dots placeholder bubble and render evidence card
+                aiDiv.remove();
+                appendEvidenceCard(data.exploit, data.analysis);
+                return;
+            }
+            if (data.type === 'scan_started') {
+                aiDiv.remove();
+                appendScanStartedCard(data);
+                return;
+            }
+            if (data.type === 'deep_analysis') {
+                aiDiv.remove();
+                appendDeepAnalysisCard(null, data.analysis);
+                // Render attack chains if they arrived alongside the analysis
+                if (data.attack_paths && data.attack_paths.attack_paths && data.attack_paths.attack_paths.length > 0) {
+                    appendAttackPathCard(data.attack_paths);
+                }
+                return;
+            }
+            // action_command / action_result / error — render as markdown-lite text
+            const msg = data.response || data.error || '(no response)';
+            bubbleEl.innerHTML = _markdownLite(msg);
+            return;
+        }
+        // ─────────────────────────────────────────────────────────────────
+
+        const reader  = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let   buffer  = '';
+        let   started = false;
+
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split('\n');
+            buffer = lines.pop();   // keep incomplete line
+
+            for (const line of lines) {
+                if (!line.startsWith('data: ')) continue;
+                const raw = line.slice(6).trim();
+                if (raw === '[DONE]') break;
+                try {
+                    const chunk = JSON.parse(raw);
+                    if (chunk.token) {
+                        if (!started) {
+                            bubbleEl.textContent = '';
+                            started = true;
+                        }
+                        fullText += chunk.token;
+                        bubbleEl.textContent = fullText;
+                        scrollToBottom();
+                    }
+                    if (chunk.error) {
+                        bubbleEl.innerHTML = `<span style="color:#dc2626"><i class="bi bi-exclamation-triangle"></i> ${_esc(chunk.error)}</span>`;
+                    }
+                } catch { /* malformed chunk */ }
+            }
+        }
+
+        if (!fullText) bubbleEl.textContent = '(no response)';
+
+    } catch(e) {
+        bubbleEl.innerHTML = `<span style="color:#dc2626"><i class="bi bi-exclamation-triangle"></i> ${_esc(e.message)}</span>`;
+    } finally {
+        _scanning = false;
+        document.getElementById('sendBtn').disabled = false;
+        document.getElementById('streamingIndicator').style.display = 'none';
+        scrollToBottom();
+    }
+}
+
+// ── Evidence Card renderer ─────────────────────────────────
+function appendEvidenceCard(exploit, analysis) {
+    const container = document.getElementById('chatMessages');
+    const wrap      = document.createElement('div');
+    wrap.className  = 'ai-msg ai-msg-ai';
+
+    const statusKey  = (exploit.status || 'error').toLowerCase().replace(/\s/g, '_');
+    const statusText = {
+        confirmed:      '✗ CONFIRMED',
+        not_vulnerable: '✓ NOT VULNERABLE',
+        inconclusive:   '⚠ INCONCLUSIVE',
+        error:          '⚡ ERROR',
+    }[statusKey] || exploit.status?.toUpperCase();
+
+    // Sensitive data HTML
+    const sensData = exploit.sensitive_data || [];
+    const sensHtml = sensData.length > 0
+        ? `<div class="ev-section">
+               <div class="ev-section-title"><i class="bi bi-shield-fill-exclamation" style="color:#dc2626;"></i> Sensitive Data Exposure</div>
+               <div class="ev-sensitive-block">
+                   ${sensData.map(s => `
+                       <div class="ev-sensitive-item">
+                           <span class="ev-type">${_esc(s.type)}</span>
+                           <span class="ev-preview">${_esc(s.value_preview)}</span>
+                           <span class="ev-sev-badge ev-sev-${_esc(s.severity)}" style="font-size:9px;">${_esc(s.severity)}</span>
+                       </div>`).join('')}
+               </div>
+           </div>` : '';
+
+    // Payloads list
+    const payloads = exploit.payloads_tried || [];
+    const payloadHtml = payloads.length > 0
+        ? `<div class="ev-section">
+               <details>
+                   <summary style="cursor:pointer;font-size:11px;color:var(--text-muted);font-weight:600;">
+                       Payloads tried (${payloads.length})
+                   </summary>
+                   <div class="ev-code" style="margin-top:6px;">${payloads.map(_esc).join('\n')}</div>
+               </details>
+           </div>` : '';
+
+    // Request/Response
+    const req = exploit.request || {};
+    const res = exploit.response || {};
+    const reqHtml = req.url
+        ? `<div class="ev-section">
+               <div class="ev-section-title">Request</div>
+               <div class="ev-code">${_esc(req.method || 'GET')} ${_esc(req.url)}</div>
+           </div>` : '';
+    const resHtml = res.excerpt
+        ? `<div class="ev-section">
+               <div class="ev-section-title">Response Excerpt (${res.status_code || 0})</div>
+               <div class="ev-code">${_esc(res.excerpt)}</div>
+           </div>` : '';
+
+    // AI analysis block
+    const a = analysis || {};
+    const sevKey  = (a.severity || 'info').toLowerCase();
+    const aiHtml  = (a.explanation || a.error)
+        ? `<hr class="ev-divider">
+           <div class="ev-ai-section">
+               <div class="ev-section-title" style="color:var(--accent);"><i class="bi bi-robot"></i> AI Analysis</div>
+               <div class="ev-ai-block">
+                   <div class="ev-ai-item">
+                       <h6><i class="bi bi-lightbulb-fill" style="color:var(--accent);"></i> Explanation</h6>
+                       <p>${_esc(a.explanation || a.error || '—')}</p>
+                   </div>
+                   <div class="ev-ai-item">
+                       <h6><i class="bi bi-exclamation-triangle-fill" style="color:#ea580c;"></i> Risk</h6>
+                       <p>${_esc(a.risk || '—')}</p>
+                   </div>
+                   <div class="ev-ai-item">
+                       <h6><i class="bi bi-tools" style="color:#16a34a;"></i> Remediation</h6>
+                       <p>${_esc(a.remediation || '—')}</p>
+                   </div>
+                   <div class="ev-ai-item">
+                       <h6><i class="bi bi-shield-half" style="color:var(--text-muted);"></i> Assessment</h6>
+                       <p>${a.severity ? `<span class="ev-sev-badge ev-sev-${sevKey}">${sevKey.toUpperCase()}</span><br>` : ''}
+                       ${_esc(a.false_positive_assessment || '—')}</p>
+                   </div>
+               </div>
+           </div>` : '';
+
+    const card = `
+        <div class="ai-msg-avatar"><i class="bi bi-robot"></i></div>
+        <div class="ai-msg-bubble" style="background:#f8f9ff;border:1px solid rgba(124,58,237,.1);border-bottom-left-radius:4px;max-width:100%;">
+            <div class="evidence-card">
+                <div>
+                    <span class="ev-status-badge ev-${statusKey}">${statusText}</span>
+                    <span style="font-size:11px;color:var(--text-muted);margin-left:8px;">
+                        ${_esc(exploit.exploit_type?.replace(/_/g,' ').toUpperCase() || '')}
+                        &nbsp;·&nbsp; ${_esc(exploit.target || '')}
+                        &nbsp;·&nbsp; ${exploit.duration_ms || 0}ms
+                    </span>
+                </div>
+                ${exploit.proof ? `<div class="ev-proof"><i class="bi bi-check2-circle"></i> ${_esc(exploit.proof)}</div>` : ''}
+                ${sensHtml}
+                ${payloadHtml}
+                ${reqHtml}
+                ${resHtml}
+                ${aiHtml}
+            </div>
+        </div>`;
+
+    wrap.innerHTML = card;
+    container.appendChild(wrap);
+    scrollToBottom();
+    return wrap;
+}
+
+// ── Quick prompts ─────────────────────────────────────────
+function quickPrompt(text) {
+    const input = document.getElementById('chatInput');
+    input.value = text;
+    autoResize(input);
+    input.focus();
+    sendMessage();
+}
+
+async function requestRiskScore() {
+    const scanId = document.getElementById('scanSel').value;
+    if (!scanId) {
+        quickPrompt('What is the overall risk level based on the current findings?');
+        return;
+    }
+
+    appendMessage('user', 'Calculate the overall risk score for this scan.');
+    document.getElementById('chatEmpty')?.remove();
+
+    const aiDiv    = appendMessage('ai', '', 'risk-' + Date.now());
+    const bubbleEl = aiDiv.querySelector('.ai-msg-bubble');
+    bubbleEl.innerHTML = `<div class="typing-dots"><span></span><span></span><span></span></div>`;
+
+    _scanning = true;
+    document.getElementById('sendBtn').disabled = true;
+
+    try {
+        const resp = await fetch('/api/ai/summarize-scan', {
+            method:  'POST',
+            headers: {'Content-Type': 'application/json'},
+            body:    JSON.stringify({ scan_id: scanId }),
+        });
+        const data = await resp.json();
+        if (!data.success) throw new Error(data.error || 'AI error');
+
+        const a  = data.analysis;
+        const s  = a.risk_score || 0;
+        const sc = s >= 71 ? '#ef4444' : s >= 41 ? '#f97316' : '#22c55e';
+        const risks = (a.critical_risks || []).map(r => `• ${_esc(r)}`).join('\n');
+        const recs  = (a.recommendations || []).map(r => `• ${_esc(r)}`).join('\n');
+
+        bubbleEl.innerHTML = `
+            <div class="risk-score-wrap">
+                <div>
+                    <div class="risk-score-num" style="color:${sc};">${s}</div>
+                    <div class="risk-score-label">Risk Score</div>
+                </div>
+                <div style="font-size:13px;line-height:1.5;">
+                    <strong>${s < 40 ? '🟢 Low Risk' : s < 71 ? '🟡 Medium Risk' : '🔴 High Risk'}</strong><br>
+                    ${_esc(a.summary || '')}
+                </div>
+            </div>
+            ${risks ? `<div style="margin-top:10px;"><strong style="font-size:11px;text-transform:uppercase;color:#dc2626;">Critical Risks</strong><pre style="margin:4px 0 0;font-size:12px;white-space:pre-wrap;">${risks}</pre></div>` : ''}
+            ${recs  ? `<div style="margin-top:8px;"><strong style="font-size:11px;text-transform:uppercase;color:#16a34a;">Recommendations</strong><pre style="margin:4px 0 0;font-size:12px;white-space:pre-wrap;">${recs}</pre></div>` : ''}
+        `;
+    } catch(e) {
+        bubbleEl.innerHTML = `<span style="color:#dc2626"><i class="bi bi-exclamation-triangle"></i> ${_esc(e.message)}</span>`;
+    } finally {
+        _scanning = false;
+        document.getElementById('sendBtn').disabled = false;
+        scrollToBottom();
+    }
+}
+
+// ── Helpers ───────────────────────────────────────────────
+function appendMessage(role, text, id) {
+    const container = document.getElementById('chatMessages');
+    const wrap      = document.createElement('div');
+    wrap.className  = `ai-msg ai-msg-${role}`;
+    if (id) wrap.id = id;
+
+    const icon   = role === 'user' ? 'bi-person-fill' : 'bi-robot';
+    const bubble = document.createElement('div');
+    bubble.className = 'ai-msg-bubble';
+    if (text) bubble.textContent = text;
+
+    wrap.innerHTML = `<div class="ai-msg-avatar"><i class="bi ${icon}"></i></div>`;
+    wrap.appendChild(bubble);
+    container.appendChild(wrap);
+    scrollToBottom();
+    return wrap;
+}
+
+function scrollToBottom() {
+    const c = document.getElementById('chatMessages');
+    c.scrollTop = c.scrollHeight;
+}
+
+function clearChat() {
+    const c = document.getElementById('chatMessages');
+    c.innerHTML = `<div class="chat-empty" id="chatEmpty">
+        <i class="bi bi-robot"></i>
+        <p>Chat cleared. Ask me anything about your security scan results.</p>
+    </div>`;
+}
+
+function _esc(s) {
+    if (!s) return '';
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ── Markdown-lite: bold, inline-code, [text](url) ────────────────────────
+function _markdownLite(s) {
+    if (!s) return '';
+    return _esc(s)
+        .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/`([^`]+)`/g, '<code style="background:rgba(255,255,255,.1);padding:1px 4px;border-radius:3px;font-size:11px;">$1</code>')
+        .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" style="color:#7c3aed;">$1</a>')
+        .replace(/\n/g, '<br>');
+}
+
+// ── Quick scan prompt helper ──────────────────────────────────────────────
+function quickScanPrompt(type, prefix) {
+    const input  = document.getElementById('chatInput');
+    const scanId = document.getElementById('scanSel').value;
+
+    // If a scan is selected, extract the target from its label
+    let target = '';
+    if (scanId) {
+        const scan = _scanList.find(s => s.id === scanId);
+        if (scan && scan.target) {
+            // Strip protocol for cleaner prompts
+            target = scan.target.replace(/^https?:\/\//, '');
+        }
+    }
+
+    input.value = prefix + (target || 'example.com');
+    autoResize(input);
+    input.focus();
+    // Select the placeholder domain so user can type over it
+    if (!target) {
+        const start = input.value.lastIndexOf('example.com');
+        if (start !== -1) {
+            input.setSelectionRange(start, start + 11);
+        }
+    }
+}
+
+// ── WebSocket: listen for AI post-scan analysis ────────────────────────────
+// Socket.IO is already loaded via base.html; attach listener on init
+document.addEventListener('DOMContentLoaded', () => {
+    if (typeof io !== 'undefined') {
+        const _sock = io();
+        _sock.on('scan_ai_analysis', (data) => {
+            if (!data || !data.analysis) return;
+            // Use deep analysis card if it has the 6-field format
+            if (data.analysis_type === 'deep' || data.analysis.confirmed_vulnerabilities !== undefined) {
+                appendDeepAnalysisCard(data.scan_id, data.analysis);
+            } else {
+                appendScanAnalysisCard(data.scan_id, data.analysis);
+            }
+            // If attack_paths came along with the analysis, render them too
+            if (data.attack_paths && data.attack_paths.attack_paths && data.attack_paths.attack_paths.length > 0) {
+                appendAttackPathCard(data.attack_paths);
+            }
+        });
+    }
+});
+
+// ── Attack Path card renderer ───────────────────────────────────────────────
+function appendAttackPathCard(data) {
+    document.getElementById('chatEmpty')?.remove();
+    const container = document.getElementById('chatMessages');
+    const wrap = document.createElement('div');
+    wrap.className = 'ai-msg ai-msg-ai';
+
+    const paths = data.attack_paths || [];
+    const riskSummary = data.risk_summary || '';
+    const entryPoints = data.critical_entry_points || [];
+
+    const sevColor = (s) => {
+        const m = {critical:'#ef4444',high:'#f97316',medium:'#eab308',low:'#22c55e'};
+        return m[(s||'').toLowerCase()] || '#64748b';
+    };
+
+    const pathsHtml = paths.map((path, i) => {
+        const steps = (path.steps || []).map((st, si) => `
+            ${si > 0 ? '<span class="ap-arrow">→</span>' : ''}
+            <div class="ap-step">
+                <div class="ap-step-num">${st.step || si+1}</div>
+                <div class="ap-step-title">${_esc(st.title || '')}</div>
+                <div class="ap-step-action">${_esc(st.action || '')}</div>
+                <div class="ap-step-impact">↳ ${_esc(st.impact || '')}</div>
+            </div>`).join('');
+
+        const score = path.chain_score || 0;
+        const col = score >= 80 ? '#ef4444' : score >= 60 ? '#f97316' : '#7c3aed';
+
+        return `<div class="ap-card">
+            <div class="ap-card-header">
+                <span style="width:10px;height:10px;border-radius:50%;background:${sevColor(path.severity)};display:inline-block;flex-shrink:0;"></span>
+                <strong style="font-size:13px;">${_esc(path.name || `Chain ${i+1}`)}</strong>
+                <span class="badge" style="background:${sevColor(path.severity)};color:#fff;font-size:10px;">${_esc(path.severity||'')}</span>
+                <span class="ap-chain-score">Score: <strong style="color:${col};">${score}</strong>/100</span>
+            </div>
+            <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">${_esc(path.description || '')}</div>
+            <div class="ap-score-bar"><div class="ap-score-fill" style="width:${score}%;background:${col};"></div></div>
+            <div class="ap-chain">${steps}</div>
+            ${path.final_impact ? `<div class="ap-impact-box"><strong>Final Impact:</strong> ${_esc(path.final_impact)}</div>` : ''}
+            ${path.prerequisites ? `<div style="font-size:11px;color:var(--text-muted);margin-top:6px;"><i class="bi bi-key"></i> Prerequisites: ${_esc(path.prerequisites)}</div>` : ''}
+        </div>`;
+    }).join('');
+
+    const entryHtml = entryPoints.length > 0
+        ? `<div style="margin-top:10px;">
+               <div style="font-size:11px;font-weight:700;color:var(--text-muted);margin-bottom:6px;">CRITICAL ENTRY POINTS</div>
+               <div class="ap-entry-points">${entryPoints.map(e => `<span class="ap-entry-tag">${_esc(e)}</span>`).join('')}</div>
+           </div>` : '';
+
+    wrap.innerHTML = `
+        <div class="ai-msg-avatar"><i class="bi bi-diagram-2-fill"></i></div>
+        <div class="ai-msg-bubble" style="max-width:100%;">
+            <div style="font-size:11px;font-weight:700;color:#7c3aed;letter-spacing:.6px;margin-bottom:10px;">
+                🔗 ATTACK CHAIN ANALYSIS — ${paths.length} chain(s) detected
+            </div>
+            ${riskSummary ? `<div style="font-size:13px;color:#94a3b8;margin-bottom:12px;">${_esc(riskSummary)}</div>` : ''}
+            ${pathsHtml || '<div style="color:var(--text-muted);">No attack chains detected with current findings.</div>'}
+            ${entryHtml}
+        </div>`;
+    container.appendChild(wrap);
+    container.scrollTop = container.scrollHeight;
+}
+
+// ── Memory card renderer ────────────────────────────────────────────────────
+function appendMemoryCard(target, memory) {
+    document.getElementById('chatEmpty')?.remove();
+    const container = document.getElementById('chatMessages');
+    const wrap = document.createElement('div');
+    wrap.className = 'ai-msg ai-msg-ai';
+
+    const ports = (memory.open_ports || []).map(p => `<span class="memory-tag">${_esc(String(p))}</span>`).join('');
+    const svcs  = (memory.services || []).slice(0, 10).map(s => `<span class="memory-tag">${_esc(s)}</span>`).join('');
+    const techs = (memory.technologies || []).slice(0, 10).map(t => `<span class="memory-tag">${_esc(t)}</span>`).join('');
+    const subs  = (memory.recon_data?.subdomains || []).slice(0, 12).map(s => `<span class="memory-tag">${_esc(s)}</span>`).join('');
+    const vulns = (memory.vulnerabilities || []).slice(0, 8);
+
+    const vulnRows = vulns.map(v => {
+        const sevC = {critical:'#ef4444',high:'#f97316',medium:'#eab308',low:'#22c55e',info:'#64748b'};
+        const s = (v.severity||'info').toLowerCase();
+        return `<div class="memory-vuln-row">
+            <span style="width:8px;height:8px;border-radius:50%;background:${sevC[s]||'#64748b'};display:inline-block;flex-shrink:0;"></span>
+            <span style="flex:1;color:#e2e8f0;">${_esc(v.title||'')}</span>
+            <span style="color:var(--text-muted);font-size:10px;">${_esc(v.module||'')}</span>
+            <span style="font-size:10px;color:#7c3aed;">${v.confidence_score||0}%</span>
+        </div>`;
+    }).join('');
+
+    const lastScan = memory.last_updated ? memory.last_updated.slice(0,10) : 'N/A';
+
+    wrap.innerHTML = `
+        <div class="ai-msg-avatar"><i class="bi bi-brain"></i></div>
+        <div class="ai-msg-bubble" style="max-width:100%;">
+            <div style="font-size:11px;font-weight:700;color:#60a5fa;letter-spacing:.6px;margin-bottom:10px;">
+                🧠 PENTESTER MEMORY — ${_esc(target)}
+            </div>
+            <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">
+                Scans: <strong>${memory.scan_count||0}</strong> &nbsp;|&nbsp; Last scan: <strong>${lastScan}</strong> &nbsp;|&nbsp;
+                Tracked vulns: <strong>${(memory.vulnerabilities||[]).length}</strong>
+            </div>
+            <div class="memory-panel">
+                <h6>Open Ports</h6>
+                ${ports || '<span style="color:var(--text-muted);">none recorded</span>'}
+            </div>
+            <div class="memory-panel">
+                <h6>Services</h6>
+                ${svcs || '<span style="color:var(--text-muted);">none recorded</span>'}
+            </div>
+            ${techs ? `<div class="memory-panel"><h6>Technologies</h6>${techs}</div>` : ''}
+            ${subs ? `<div class="memory-panel"><h6>Subdomains</h6>${subs}</div>` : ''}
+            ${vulnRows ? `<div class="memory-panel"><h6>Tracked Vulnerabilities (latest ${vulns.length})</h6>${vulnRows}</div>` : ''}
+        </div>`;
+    container.appendChild(wrap);
+    container.scrollTop = container.scrollHeight;
+}
+
+// ── Request attack paths ────────────────────────────────────────────────────
+async function requestAttackPaths() {
+    const scanId = document.getElementById('scanSel').value;
+    if (!scanId) {
+        quickPrompt('detect attack chains and exploit paths from these findings');
+        return;
+    }
+    appendUserMessage('🔗 Detect attack chains for this scan');
+    const aiDiv = appendThinkingIndicator();
+    try {
+        const r = await fetch(`/api/ai/attack-paths/${encodeURIComponent(scanId)}`);
+        const data = await r.json();
+        aiDiv.remove();
+        if (data.success) {
+            appendAttackPathCard(data);
+        } else {
+            appendAIMessage(`Attack path detection failed: ${data.error || 'unknown error'}`);
+        }
+    } catch(e) {
+        aiDiv.remove();
+        appendAIMessage(`Error detecting attack paths: ${e.message}`);
+    }
+}
+
+// ── Request pentester memory ────────────────────────────────────────────────
+async function requestMemory() {
+    const scanSel = document.getElementById('scanSel');
+    // Try to get target from selected scan
+    let target = '';
+    if (scanSel.value) {
+        const opt = scanSel.options[scanSel.selectedIndex];
+        target = opt?.dataset?.target || '';
+    }
+    if (!target) {
+        // Fallback: list all known targets
+        appendUserMessage('🧠 Show all pentester memory targets');
+        const aiDiv = appendThinkingIndicator();
+        try {
+            const r = await fetch('/api/ai/memory');
+            const data = await r.json();
+            aiDiv.remove();
+            if (data.success && data.targets && data.targets.length > 0) {
+                const lines = data.targets.map(t =>
+                    `• **${t.target}** — ${t.scan_count} scan(s), ${t.vuln_count} tracked vulns, last: ${(t.last_updated||'').slice(0,10)}`
+                ).join('\n');
+                appendAIMessage(`**Pentester Memory — ${data.targets.length} target(s) tracked:**\n\n${lines}`);
+            } else {
+                appendAIMessage('No pentester memory found. Run a scan first to build target history.');
+            }
+        } catch(e) {
+            aiDiv.remove();
+            appendAIMessage(`Memory fetch error: ${e.message}`);
+        }
+        return;
+    }
+    appendUserMessage(`🧠 Show AI memory for ${target}`);
+    const aiDiv = appendThinkingIndicator();
+    try {
+        const r = await fetch(`/api/ai/memory/${encodeURIComponent(target)}`);
+        const data = await r.json();
+        aiDiv.remove();
+        if (data.success) {
+            appendMemoryCard(target, data.memory);
+        } else {
+            appendAIMessage(`No memory found for **${target}**. Run a scan against this target to build history.`);
+        }
+    } catch(e) {
+        aiDiv.remove();
+        appendAIMessage(`Memory fetch error: ${e.message}`);
+    }
+}
+
+// ── Deep Analysis Card renderer (6-field senior-pentester format) ──────────
+function appendDeepAnalysisCard(scanId, analysis) {
+    document.getElementById('chatEmpty')?.remove();
+    const container = document.getElementById('chatMessages');
+    const wrap      = document.createElement('div');
+    wrap.className  = 'ai-msg ai-msg-ai';
+
+    const riskRaw   = (analysis.risk_level || 'informational').toLowerCase();
+    const riskKey   = riskRaw.replace(/\s+/g, '');
+    const riskScore = analysis.risk_score || 0;
+    const scoreColor = riskScore >= 71 ? '#ef4444' : riskScore >= 41 ? '#f97316' : '#22c55e';
+
+    // ── Detected services ─────────────────────────────────────────────────
+    const services = analysis.detected_services || [];
+    const servicesHtml = services.length > 0
+        ? `<div class="da-section">
+               <div class="da-section-title"><i class="bi bi-grid"></i> Detected Services / Technologies</div>
+               <div class="sa-services-wrap">
+                   ${services.map(s => `<span class="sa-service-tag">${_esc(s)}</span>`).join('')}
+               </div>
+           </div>` : '';
+
+    // ── Confirmed vulnerabilities ─────────────────────────────────────────
+    const confirmed = analysis.confirmed_vulnerabilities || [];
+    const confirmedHtml = confirmed.length > 0
+        ? `<div class="da-section">
+               <div class="da-section-title"><i class="bi bi-shield-x" style="color:#dc2626;"></i>
+                   Confirmed Vulnerabilities (${confirmed.length})
+               </div>
+               <div class="da-confirmed-list">
+                   ${confirmed.map(v => {
+                       const sev = (v.severity || 'info').toLowerCase();
+                       const score = v.confidence_score || 0;
+                       return `<div class="da-confirmed-item">
+                           <div class="da-confirmed-header">
+                               <span class="sa-vuln-sev sa-sev-${_esc(sev)}">${_esc(sev.toUpperCase())}</span>
+                               <span style="font-weight:600;font-size:12px;">${_esc(v.title || '—')}</span>
+                               ${v.module ? `<span style="font-size:10px;color:var(--text-muted);">[${_esc(v.module)}]</span>` : ''}
+                               <span class="da-conf-score">Confidence: ${score}%</span>
+                           </div>
+                           ${v.description ? `<div style="font-size:11px;color:var(--text-muted);">${_esc(v.description.slice(0, 200))}</div>` : ''}
+                           ${v.exploit_evidence ? `<div style="font-size:11px;color:#dc2626;margin-top:4px;"><i class="bi bi-exclamation-triangle-fill"></i> ${_esc(v.exploit_evidence.slice(0, 120))}</div>` : ''}
+                       </div>`;
+                   }).join('')}
+               </div>
+           </div>` : '<div class="da-section" style="color:var(--text-muted);font-size:12px;"><i class="bi bi-patch-check"></i> No confirmed vulnerabilities — all findings require further verification.</div>';
+
+    // ── False positive likelihood ─────────────────────────────────────────
+    const fp = analysis.false_positive_likelihood || {};
+    const fpPct = fp.percentage || 0;
+    const fpModules = fp.high_fp_modules || [];
+    const fpHtml = `<div class="da-section">
+        <div class="da-section-title"><i class="bi bi-funnel"></i> False Positive Analysis</div>
+        <div class="da-fp-box">
+            <div class="da-fp-pct">${fpPct}<span>%</span></div>
+            <div class="da-fp-detail">
+                <div style="font-weight:600;font-size:12px;margin-bottom:4px;">Estimated FP Rate</div>
+                ${fp.rationale ? `<div style="font-size:11px;color:var(--text-main);">${_esc(fp.rationale)}</div>` : ''}
+                ${fp.recommended_action ? `<div style="font-size:11px;color:var(--text-muted);margin-top:4px;"><i class="bi bi-lightbulb"></i> ${_esc(fp.recommended_action)}</div>` : ''}
+                ${fpModules.length > 0 ? `<div class="da-fp-modules">
+                    <span style="font-size:10px;color:var(--text-muted);">High-FP modules:</span>
+                    ${fpModules.map(m => `<span class="da-fp-mod-tag">${_esc(m)}</span>`).join('')}
+                </div>` : ''}
+            </div>
+        </div>
+    </div>`;
+
+    // ── Recommended next steps ────────────────────────────────────────────
+    const nextSteps = analysis.recommended_next_steps || [];
+    const nextHtml = nextSteps.length > 0
+        ? `<div class="da-section">
+               <div class="da-section-title"><i class="bi bi-arrow-right-circle"></i> Recommended Next Steps</div>
+               ${nextSteps.map(ns => {
+                   const prio = (ns.priority || 'medium').toLowerCase();
+                   return `<div class="da-next-item">
+                       <span class="prio-dot prio-${_esc(prio)}"></span>
+                       <div>
+                           <div style="font-weight:600;font-size:12px;">${_esc(ns.step || '—')}</div>
+                           <div style="font-size:11px;color:var(--text-muted);">${_esc(ns.rationale || '')}</div>
+                       </div>
+                       ${ns.tool ? `<span class="da-tool-tag">${_esc(ns.tool)}</span>` : ''}
+                   </div>`;
+               }).join('')}
+           </div>` : '';
+
+    wrap.innerHTML = `
+        <div class="ai-msg-avatar"><i class="bi bi-robot"></i></div>
+        <div class="ai-msg-bubble" style="background:#f8f9ff;border:1px solid rgba(124,58,237,.1);
+            border-bottom-left-radius:4px;max-width:100%;padding:16px;">
+            <div class="deep-analysis-card">
+
+                <!-- Header -->
+                <div class="sa-header" style="margin-bottom:8px;">
+                    <span style="font-size:14px;font-weight:700;color:var(--text-main);">
+                        <i class="bi bi-cpu-fill" style="color:var(--accent);margin-right:6px;"></i>
+                        AI Pentest Analysis
+                    </span>
+                    <span class="sa-risk-badge sa-risk-${_esc(riskKey)}">${_esc(analysis.risk_level || 'Unknown')} Risk</span>
+                    ${scanId ? `<span style="font-size:10px;color:var(--text-muted);">${_esc(scanId)}</span>` : ''}
+                </div>
+
+                <!-- Risk score + summary -->
+                <div class="sa-score-row" style="margin-bottom:12px;">
+                    <div>
+                        <div class="sa-score-num" style="color:${scoreColor};">${riskScore}</div>
+                        <div style="font-size:9px;font-weight:700;text-transform:uppercase;color:var(--text-muted);">Risk Score</div>
+                    </div>
+                    <div class="sa-summary-box" style="flex:1;">${_esc(analysis.scan_summary || 'No summary available.')}</div>
+                </div>
+
+                ${servicesHtml}
+                ${confirmedHtml}
+                ${fpHtml}
+                ${nextHtml}
+
+            </div>
+        </div>`;
+
+    container.appendChild(wrap);
+    scrollToBottom();
+    return wrap;
+}
+
+// ── Scan Analysis Card renderer ────────────────────────────────────────────
+function appendScanAnalysisCard(scanId, analysis) {
+    document.getElementById('chatEmpty')?.remove();
+    const container = document.getElementById('chatMessages');
+    const wrap      = document.createElement('div');
+    wrap.className  = 'ai-msg ai-msg-ai';
+
+    const riskRaw   = (analysis.risk_level || 'informational').toLowerCase();
+    const riskKey   = riskRaw.replace(/\s+/g, '');
+    const riskScore = analysis.risk_score || 0;
+    const scoreColor = riskScore >= 71 ? '#ef4444' : riskScore >= 41 ? '#f97316' : '#22c55e';
+
+    // ── Open ports ────────────────────────────────────────────────────────
+    const ports = analysis.open_ports || [];
+    const portsHtml = ports.length > 0
+        ? `<div class="sa-section">
+               <div class="sa-section-title"><i class="bi bi-hdd-network"></i> Open Ports (${ports.length})</div>
+               <div class="sa-port-grid">
+                   ${ports.map(p => `
+                       <div class="sa-port-item">
+                           <span class="port-num">${_esc(String(p.port || '?'))}</span>
+                           / <span>${_esc(p.service || '—')}</span>
+                           ${p.risk && p.risk !== 'info'
+                               ? `<span class="sa-vuln-sev sa-sev-${_esc(p.risk)}" style="font-size:8px;margin-left:4px;">${_esc(p.risk)}</span>`
+                               : ''}
+                       </div>`).join('')}
+               </div>
+           </div>` : '';
+
+    // ── Detected services ─────────────────────────────────────────────────
+    const services = analysis.detected_services || [];
+    const servicesHtml = services.length > 0
+        ? `<div class="sa-section">
+               <div class="sa-section-title"><i class="bi bi-grid"></i> Detected Services / Technologies</div>
+               <div class="sa-services-wrap">
+                   ${services.map(s => `<span class="sa-service-tag">${_esc(s)}</span>`).join('')}
+               </div>
+           </div>` : '';
+
+    // ── Potential vulnerabilities ─────────────────────────────────────────
+    const vulns = analysis.potential_vulnerabilities || [];
+    const vulnsHtml = vulns.length > 0
+        ? `<div class="sa-section">
+               <div class="sa-section-title"><i class="bi bi-shield-x"></i> Potential Vulnerabilities (${vulns.length})</div>
+               <div class="sa-vuln-list">
+                   ${vulns.map(v => {
+                       const sev = (v.severity || 'info').toLowerCase();
+                       return `<div class="sa-vuln-item">
+                           <span class="sa-vuln-sev sa-sev-${_esc(sev)}">${_esc(sev)}</span>
+                           <div>
+                               <div style="font-weight:600;font-size:12px;">${_esc(v.title || '—')}</div>
+                               ${v.description ? `<div style="font-size:11px;color:var(--text-muted);margin-top:2px;">${_esc(v.description.slice(0, 160))}</div>` : ''}
+                               ${v.module ? `<div style="font-size:10px;color:var(--text-muted);margin-top:2px;">Module: ${_esc(v.module)}</div>` : ''}
+                           </div>
+                       </div>`;
+                   }).join('')}
+               </div>
+           </div>` : '';
+
+    // ── Recommended next tests ────────────────────────────────────────────
+    const nextTests = analysis.recommended_next_tests || [];
+    const nextHtml = nextTests.length > 0
+        ? `<div class="sa-section">
+               <div class="sa-section-title"><i class="bi bi-arrow-right-circle"></i> Recommended Next Tests</div>
+               <div class="sa-next-tests">
+                   ${nextTests.map(t => `
+                       <div class="sa-next-item">
+                           <i class="bi bi-chevron-right"></i>
+                           <span>${_esc(t)}</span>
+                       </div>`).join('')}
+               </div>
+           </div>` : '';
+
+    wrap.innerHTML = `
+        <div class="ai-msg-avatar"><i class="bi bi-robot"></i></div>
+        <div class="ai-msg-bubble" style="background:#f8f9ff;border:1px solid rgba(124,58,237,.1);
+            border-bottom-left-radius:4px;max-width:100%;padding:16px;">
+            <div class="scan-analysis-card">
+
+                <!-- Header -->
+                <div class="sa-header">
+                    <span style="font-size:14px;font-weight:700;color:var(--text-main);">
+                        <i class="bi bi-bar-chart-fill" style="color:var(--accent);margin-right:6px;"></i>
+                        AI Scan Analysis
+                    </span>
+                    <span class="sa-risk-badge sa-risk-${_esc(riskKey)}">
+                        ${_esc(analysis.risk_level || 'Unknown')} Risk
+                    </span>
+                    ${scanId ? `<span style="font-size:10px;color:var(--text-muted);">Scan: ${_esc(scanId)}</span>` : ''}
+                </div>
+
+                <!-- Risk Score + Summary -->
+                <div class="sa-score-row" style="margin-bottom:12px;">
+                    <div>
+                        <div class="sa-score-num" style="color:${scoreColor};">${riskScore}</div>
+                        <div style="font-size:9px;font-weight:700;text-transform:uppercase;color:var(--text-muted);">Risk Score</div>
+                    </div>
+                    <div class="sa-summary-box" style="flex:1;">
+                        ${_esc(analysis.scan_summary || 'No summary available.')}
+                    </div>
+                </div>
+
+                ${portsHtml}
+                ${servicesHtml}
+                ${vulnsHtml}
+                ${nextHtml}
+
+            </div>
+        </div>`;
+
+    container.appendChild(wrap);
+    scrollToBottom();
+    return wrap;
+}
+
+// ── Scan-started card ─────────────────────────────────────────────────────
+function appendScanStartedCard(data) {
+    const container = document.getElementById('chatMessages');
+    const wrap      = document.createElement('div');
+    wrap.className  = 'ai-msg ai-msg-ai';
+
+    const tool        = (data.tool || data.action || 'scan').toUpperCase();
+    const profileBadge = `<span style="background:rgba(124,58,237,.2);color:#a78bfa;padding:2px 8px;border-radius:12px;font-size:10px;font-weight:600;">${_esc(data.profile || 'standard').toUpperCase()}</span>`;
+
+    // Build formatted command badge if available
+    const fc = data.formatted_command || {};
+    const cmdBadgeHtml = fc.command
+        ? `<div class="cmd-badge">
+               <span class="cmd-key">command</span><span class="cmd-sep">:</span><span class="cmd-val">"${_esc(fc.command)}"</span>
+               <span class="cmd-sep">·</span>
+               <span class="cmd-key">tool</span><span class="cmd-sep">:</span><span class="cmd-val">"${_esc(fc.tool || '')}"</span>
+               <span class="cmd-sep">·</span>
+               <span class="cmd-key">target</span><span class="cmd-sep">:</span><span class="cmd-val">"${_esc(fc.target || '')}"</span>
+           </div>`
+        : '';
+
+    wrap.innerHTML = `
+    <div class="ai-msg-avatar"><i class="bi bi-robot"></i></div>
+    <div style="padding:0;overflow:hidden;max-width:520px;">
+        ${cmdBadgeHtml}
+        <div style="background:linear-gradient(135deg,rgba(34,197,94,.15),rgba(16,185,129,.08));
+                    border:1px solid rgba(34,197,94,.3);border-radius:12px;padding:14px 16px;">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
+                <span style="width:8px;height:8px;border-radius:50%;background:#22c55e;
+                             box-shadow:0 0 6px #22c55e;animation:pulseDot 1.5s infinite;"></span>
+                <span style="font-size:12px;font-weight:700;color:#22c55e;">SCAN INITIATED</span>
+                ${profileBadge}
+            </div>
+            <div style="font-size:13px;font-weight:600;color:var(--text-main);margin-bottom:4px;">
+                <i class="bi bi-radar" style="color:#22c55e;margin-right:5px;"></i>
+                ${_esc(tool)} Scan
+            </div>
+            <div style="font-size:11px;color:var(--text-muted);margin-bottom:8px;">
+                Target: <code style="color:#a78bfa;">${_esc(data.target || '?')}</code>
+            </div>
+            <div style="font-size:10px;color:var(--text-muted);margin-bottom:10px;">
+                ID: <code style="font-size:10px;">${_esc(data.scan_id || '')}</code>
+                &nbsp;·&nbsp; AI analysis will auto-appear when complete.
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <a href="/" style="display:inline-flex;align-items:center;gap:4px;
+                    background:rgba(124,58,237,.2);color:#a78bfa;padding:4px 12px;
+                    border-radius:8px;font-size:11px;font-weight:600;text-decoration:none;
+                    border:1px solid rgba(124,58,237,.3);">
+                    <i class="bi bi-speedometer2"></i> Dashboard
+                </a>
+            </div>
+        </div>
+    </div>`;
+
+    container.appendChild(wrap);
+    wrap.scrollIntoView({ behavior: 'smooth', block: 'end' });
+}
+</script>
+{% endblock %}

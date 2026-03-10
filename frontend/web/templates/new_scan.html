@@ -1,174 +1,1044 @@
 {% extends "base.html" %}
 
-{% block title %}New Scan - WebBox{% endblock %}
+{% block title %}New Scan — WebBox{% endblock %}
+{% block topbar_icon %}plus-circle-fill{% endblock %}
+{% block topbar_title %}New Security Scan{% endblock %}
+
+{% block extra_css %}
+<style>
+    .idor-mode-card.selected {
+        border-color: var(--accent) !important;
+        background: rgba(124,58,237,.06) !important;
+    }
+    .idor-mode-card.selected i { color: var(--accent) !important; }
+    .module-card {
+        border: 1.5px solid var(--border-color);
+        border-radius: 10px;
+        padding: 12px 14px;
+        cursor: pointer;
+        transition: all .2s;
+        background: #fff;
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+    }
+    .module-card:hover  { border-color: var(--accent-light); background: rgba(124,58,237,.03); }
+    .module-card.selected { border-color: var(--accent); background: rgba(124,58,237,.06); }
+    .module-card input[type=checkbox] { accent-color: var(--accent); width:15px; height:15px; margin-top:2px; flex-shrink:0; }
+    .module-card .mod-name  { font-weight: 600; font-size: 13px; color: var(--text-main); }
+    .module-card .mod-desc  { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+
+    .active-mode-btn { background: var(--accent) !important; color: #fff !important; border-color: var(--accent) !important; }
+    .profile-btn { cursor: pointer; }
+    .profile-btn input[type=radio]:checked + label .profile-card {
+        border-color: var(--accent);
+        background: rgba(124,58,237,.06);
+    }
+    .profile-card {
+        border: 1.5px solid var(--border-color);
+        border-radius: 12px;
+        padding: 16px 14px;
+        text-align: center;
+        transition: all .2s;
+        background: #fff;
+    }
+    .profile-card:hover { border-color: var(--accent-light); }
+    .profile-card .icon { font-size: 24px; margin-bottom: 6px; }
+    .profile-card .name { font-weight: 700; font-size: 14px; }
+    .profile-card .dur  { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+
+    /* Auto pentest mode toggle */
+    .autopentest-toggle {
+        border: 2px solid rgba(220,38,38,.3);
+        border-radius: 12px;
+        padding: 18px 20px;
+        background: rgba(220,38,38,.03);
+        transition: all .2s;
+    }
+    .autopentest-toggle.active {
+        border-color: #dc2626;
+        background: rgba(220,38,38,.07);
+        box-shadow: 0 0 0 3px rgba(220,38,38,.1);
+    }
+    .toggle-switch {
+        position: relative; width: 44px; height: 24px; flex-shrink: 0;
+    }
+    .toggle-switch input { opacity: 0; width: 0; height: 0; }
+    .toggle-slider {
+        position: absolute; inset: 0; background: #d1d5db;
+        border-radius: 24px; cursor: pointer; transition: .3s;
+    }
+    .toggle-slider::before {
+        content: ''; position: absolute; width: 18px; height: 18px;
+        left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .3s;
+    }
+    .toggle-switch input:checked + .toggle-slider { background: #dc2626; }
+    .toggle-switch input:checked + .toggle-slider::before { transform: translateX(20px); }
+
+    /* OWASP category cards */
+    .owasp-cat-card {
+        display: block;
+        border: 1.5px solid var(--border-color);
+        border-radius: 10px;
+        cursor: pointer;
+        transition: all .2s;
+        background: #fff;
+        overflow: hidden;
+    }
+    .owasp-cat-card:hover { border-color: #ef4444; background: rgba(239,68,68,.02); }
+    .owasp-cat-card:has(input:checked) { border-color: #ef4444; background: rgba(239,68,68,.04); }
+    .owasp-cat-card input { display: none; }
+    .owasp-cat-inner { padding: 12px 14px; }
+    .owasp-badge { font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 5px; letter-spacing: .3px; flex-shrink: 0; }
+    .owasp-name { font-weight: 700; font-size: 12px; color: var(--text-main); }
+    .owasp-desc { font-size: 11px; color: var(--text-muted); margin-top: 3px; line-height: 1.5; }
+    .owasp-attacks { font-size: 10px; color: #ef4444; margin-top: 5px; font-weight: 600; }
+    .owasp-cat-card:has(input:not(:checked)) { opacity: .55; }
+
+    /* Custom payload textareas */
+    .payload-group { border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; margin-bottom: 10px; }
+    .payload-group-header {
+        display: flex; align-items: center; justify-content: space-between;
+        padding: 8px 12px; background: #f8f9fc; cursor: pointer;
+        font-size: 12px; font-weight: 700; color: var(--text-main);
+        border-bottom: 1px solid transparent;
+    }
+    .payload-group-header:hover { background: #f0f2ff; }
+    .payload-group-header.open { border-bottom-color: var(--border-color); }
+    .payload-group textarea {
+        width: 100%; border: none; outline: none; resize: vertical;
+        font-family: 'Fira Code', 'Consolas', monospace; font-size: 12px;
+        padding: 10px 12px; background: #fff; color: var(--text-main);
+        min-height: 90px; line-height: 1.6;
+    }
+    .payload-format-hint { font-size: 10px; color: var(--text-muted); padding: 4px 12px 8px; background: #f8f9fc; }
+
+    /* Progress modal */
+    .progress-modal-body { background: #0d0d1a; }
+    .progress-tab-btn {
+        background: none; border: none; padding: 8px 16px;
+        font-size: 13px; font-weight: 600; color: rgba(255,255,255,.5);
+        border-bottom: 2px solid transparent; cursor: pointer; transition: all .2s;
+    }
+    .progress-tab-btn.active { color: var(--accent-light); border-bottom-color: var(--accent); }
+    .progress-tab-pane { display: none; }
+    .progress-tab-pane.active { display: block; }
+</style>
+{% endblock %}
 
 {% block content %}
-<div class="row">
-    <div class="col-lg-8 mx-auto">
-        <h1 class="mb-4"><i class="bi bi-plus-circle"></i> New Security Scan</h1>
 
-        <div class="card">
-            <div class="card-body p-4">
-                <form id="scanForm">
-                    <!-- Target URL -->
-                    <div class="mb-4">
-                        <label for="target" class="form-label">
-                            <i class="bi bi-globe"></i> Target URL *
-                        </label>
-                        <input type="url" class="form-control form-control-lg" id="target" name="target"
-                               placeholder="https://example.com" required>
-                        <div class="form-text">Enter the full URL including http:// or https://</div>
-                    </div>
+<!-- ── Running scan resume banner (shown if a scan is active) ── -->
+<div id="activeScanBanner" style="display:none;background:linear-gradient(135deg,rgba(124,58,237,.12),rgba(59,130,246,.1));border:1px solid rgba(124,58,237,.3);border-radius:12px;padding:14px 20px;margin-bottom:20px;display:flex;align-items:center;gap:14px;">
+    <span class="pulse-ring" style="flex-shrink:0;"></span>
+    <div style="flex:1;">
+        <div style="font-weight:700;color:var(--text-main);font-size:14px;">Scan in Progress</div>
+        <div id="activeScanInfo" style="font-size:12px;color:var(--text-muted);margin-top:2px;"></div>
+    </div>
+    <button id="resumeScanBtn" class="btn-wb btn-wb-sm" onclick="resumeActiveScan()">
+        <i class="bi bi-eye"></i> View Live
+    </button>
+    <button id="stopScanBannerBtn" class="btn-wb btn-wb-sm" style="background:rgba(239,68,68,.15);color:#ef4444;border:1px solid rgba(239,68,68,.3);" onclick="stopActiveScan()">
+        <i class="bi bi-stop-fill"></i> Stop
+    </button>
+</div>
 
-                    <!-- Scan Profile -->
-                    <div class="mb-4">
-                        <label class="form-label">
-                            <i class="bi bi-speedometer"></i> Scan Profile *
-                        </label>
-                        <div class="row">
-                            <div class="col-md-4 mb-2">
-                                <input type="radio" class="btn-check" name="profile" id="profile-quick" value="quick" checked>
-                                <label class="btn btn-outline-success w-100" for="profile-quick">
-                                    <i class="bi bi-lightning"></i> Quick
-                                    <br><small class="text-muted">~5 min</small>
-                                </label>
-                            </div>
-                            <div class="col-md-4 mb-2">
-                                <input type="radio" class="btn-check" name="profile" id="profile-standard" value="standard">
-                                <label class="btn btn-outline-primary w-100" for="profile-standard">
-                                    <i class="bi bi-check-circle"></i> Standard
-                                    <br><small class="text-muted">~30 min</small>
-                                </label>
-                            </div>
-                            <div class="col-md-4 mb-2">
-                                <input type="radio" class="btn-check" name="profile" id="profile-deep" value="deep">
-                                <label class="btn btn-outline-danger w-100" for="profile-deep">
-                                    <i class="bi bi-shield-exclamation"></i> Deep
-                                    <br><small class="text-muted">~60 min</small>
-                                </label>
-                            </div>
-                        </div>
-                    </div>
+<div class="wb-page-header">
+    <h1><i class="bi bi-plus-circle-fill"></i> New Security Scan</h1>
+    <p>Configure and launch a web application security assessment</p>
+</div>
 
-                    <!-- Modules Selection -->
-                    <div class="mb-4">
-                        <label class="form-label">
-                            <i class="bi bi-puzzle"></i> Scan Modules
-                        </label>
-                        <div class="form-text mb-2">Leave unselected to use default modules from profile</div>
-                        <div id="modulesContainer" class="row">
-                            <div class="col-12 text-center">
-                                <div class="spinner-border spinner-border-sm" role="status">
-                                    <span class="visually-hidden">Loading...</span>
-                                </div>
-                                Loading modules...
-                            </div>
-                        </div>
-                    </div>
+<div class="row g-4">
+    <!-- Main form column -->
+    <div class="col-lg-8">
+        <form id="scanForm">
 
-                    <!-- Advanced Options -->
-                    <div class="accordion mb-4" id="advancedOptions">
-                        <div class="accordion-item">
-                            <h2 class="accordion-header">
-                                <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseAdvanced">
-                                    <i class="bi bi-gear"></i> Advanced Options
-                                </button>
-                            </h2>
-                            <div id="collapseAdvanced" class="accordion-collapse collapse" data-bs-parent="#advancedOptions">
-                                <div class="accordion-body">
-                                    <div class="mb-3">
-                                        <label for="cookie" class="form-label">Authentication Cookie</label>
-                                        <input type="text" class="form-control" id="cookie" name="cookie"
-                                               placeholder="session=abc123; token=xyz">
-                                    </div>
-                                    <div class="mb-3">
-                                        <label for="header" class="form-label">Custom Headers</label>
-                                        <textarea class="form-control" id="header" name="header" rows="2"
-                                                  placeholder="Authorization: Bearer token"></textarea>
-                                    </div>
-                                    <div class="mb-3">
-                                        <label for="proxy" class="form-label">Proxy URL</label>
-                                        <input type="text" class="form-control" id="proxy" name="proxy"
-                                               placeholder="http://127.0.0.1:8080">
-                                    </div>
-                                    <div class="row">
-                                        <div class="col-md-6 mb-3">
-                                            <label for="rate_limit" class="form-label">Rate Limit (req/sec)</label>
-                                            <input type="number" class="form-control" id="rate_limit" name="rate_limit"
-                                                   value="10" min="1" max="100">
-                                        </div>
-                                        <div class="col-md-6 mb-3">
-                                            <label for="threads" class="form-label">Threads</label>
-                                            <input type="number" class="form-control" id="threads" name="threads"
-                                                   value="10" min="1" max="50">
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Legal Warning -->
-                    <div class="alert alert-warning" role="alert">
-                        <i class="bi bi-exclamation-triangle"></i>
-                        <strong>Legal Warning:</strong> Only scan systems you have explicit authorization to test.
-                        Unauthorized scanning may be illegal in your jurisdiction.
-                    </div>
-
-                    <!-- Submit Buttons -->
-                    <div class="d-grid gap-2">
-                        <button type="submit" class="btn btn-gradient btn-lg">
-                            <i class="bi bi-play-fill"></i> Start Scan
+            <!-- Target URL / Bulk Upload -->
+            <div class="wb-card mb-4">
+                <div class="wb-card-header" style="display:flex;align-items:center;justify-content:space-between;">
+                    <h5><i class="bi bi-globe2"></i> Target</h5>
+                    <div style="display:flex;gap:4px;">
+                        <button type="button" id="modeSingle" onclick="setTargetMode('single')"
+                            class="btn-wb btn-wb-sm active-mode-btn"
+                            style="font-size:11px;padding:4px 10px;">
+                            <i class="bi bi-link-45deg"></i> Single
                         </button>
-                        <a href="/" class="btn btn-outline-secondary">
-                            <i class="bi bi-arrow-left"></i> Back to Dashboard
-                        </a>
+                        <button type="button" id="modeBulk" onclick="setTargetMode('bulk')"
+                            class="btn-wb btn-wb-sm btn-wb-outline"
+                            style="font-size:11px;padding:4px 10px;">
+                            <i class="bi bi-files"></i> Bulk Upload
+                        </button>
                     </div>
-                </form>
+                </div>
+                <div class="wb-card-body">
+
+                    <!-- Single mode -->
+                    <div id="singleTargetSection">
+                        <label for="target" class="form-label fw-semibold" style="font-size:13px;">
+                            Target URL <span style="color:#ef4444">*</span>
+                        </label>
+                        <div class="input-group">
+                            <span class="input-group-text" style="background:#f3f4f6;border-color:var(--border-color);">
+                                <i class="bi bi-link-45deg" style="color:var(--accent)"></i>
+                            </span>
+                            <input type="text" class="form-control" id="target" name="target"
+                                   placeholder="https://example.com"
+                                   style="border-color:var(--border-color);font-size:14px;">
+                        </div>
+                        <div class="form-text mt-1">Enter the full URL of the target web application</div>
+                    </div>
+
+                    <!-- Bulk mode -->
+                    <div id="bulkTargetSection" style="display:none;">
+                        <div style="display:flex;gap:10px;margin-bottom:12px;align-items:center;">
+                            <label class="form-label fw-semibold mb-0" style="font-size:13px;">
+                                Upload .txt file <span style="color:var(--accent);font-weight:400;font-size:11px;">(one domain/IP per line)</span>
+                            </label>
+                            <input type="file" id="bulkFileInput" accept=".txt,text/plain"
+                                   onchange="handleBulkFile(event)"
+                                   style="font-size:12px;flex:1;border:1px solid var(--border-color);border-radius:6px;padding:4px 8px;cursor:pointer;">
+                        </div>
+
+                        <div style="position:relative;">
+                            <textarea id="bulkTargets" rows="7"
+                                placeholder="example.com&#10;api.example.com&#10;test.example.com&#10;192.168.1.1&#10;&#10;# lines starting with # are ignored&#10;# also accepts https:// URLs — hostname extracted automatically"
+                                style="width:100%;border:1px solid var(--border-color);border-radius:8px;padding:10px 12px;
+                                       font-size:12px;font-family:monospace;resize:vertical;
+                                       background:var(--bg-main);color:var(--text-main);line-height:1.6;"></textarea>
+                            <button type="button" onclick="parseBulkTargets()"
+                                style="position:absolute;top:8px;right:8px;font-size:11px;padding:3px 10px;"
+                                class="btn-wb btn-wb-sm btn-wb-outline">
+                                Parse
+                            </button>
+                        </div>
+
+                        <div id="bulkTargetsSummary" style="display:none;margin-top:10px;
+                             padding:10px 14px;background:rgba(124,58,237,.05);
+                             border:1px solid rgba(124,58,237,.2);border-radius:8px;">
+                            <div style="display:flex;align-items:center;justify-content:space-between;">
+                                <span style="font-size:13px;font-weight:600;color:var(--accent);">
+                                    <i class="bi bi-check-circle-fill"></i>
+                                    <span id="bulkCount">0</span> targets ready
+                                </span>
+                                <button type="button" onclick="clearBulkTargets()"
+                                    style="font-size:11px;" class="btn-wb btn-wb-sm btn-wb-outline">
+                                    Clear
+                                </button>
+                            </div>
+                            <div id="bulkPreview" style="margin-top:8px;display:flex;flex-wrap:wrap;gap:5px;max-height:80px;overflow:hidden;"></div>
+                            <div id="bulkProgressArea" style="display:none;margin-top:10px;">
+                                <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-muted);margin-bottom:4px;">
+                                    <span>Scanning <span id="bulkDoneCount">0</span> / <span id="bulkTotalCount">0</span></span>
+                                    <span id="bulkProgressPct">0%</span>
+                                </div>
+                                <div style="height:6px;background:var(--border-color);border-radius:3px;overflow:hidden;">
+                                    <div id="bulkProgressBar" style="height:100%;background:var(--accent);border-radius:3px;width:0%;transition:width .4s;"></div>
+                                </div>
+                                <div id="bulkStatusLog" style="margin-top:8px;font-size:11px;color:var(--text-muted);
+                                     max-height:60px;overflow-y:auto;font-family:monospace;line-height:1.5;"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+
+            <!-- Scan Profile -->
+            <div class="wb-card mb-4">
+                <div class="wb-card-header">
+                    <h5><i class="bi bi-speedometer"></i> Scan Profile</h5>
+                </div>
+                <div class="wb-card-body">
+                    <div class="row g-3">
+                        <div class="col-4 profile-btn">
+                            <input type="radio" class="d-none" name="profile" id="p-quick" value="quick" checked>
+                            <label for="p-quick" class="d-block">
+                                <div class="profile-card">
+                                    <div class="icon text-success"><i class="bi bi-lightning-charge-fill"></i></div>
+                                    <div class="name">Quick</div>
+                                    <div class="dur">~5 min</div>
+                                    <div class="dur mt-1">Headers + Info Disclosure</div>
+                                </div>
+                            </label>
+                        </div>
+                        <div class="col-4 profile-btn">
+                            <input type="radio" class="d-none" name="profile" id="p-standard" value="standard">
+                            <label for="p-standard" class="d-block">
+                                <div class="profile-card">
+                                    <div class="icon" style="color:var(--accent)"><i class="bi bi-check-circle-fill"></i></div>
+                                    <div class="name">Standard</div>
+                                    <div class="dur">~30 min</div>
+                                    <div class="dur mt-1">+ Dir Enum + Vuln Scan</div>
+                                </div>
+                            </label>
+                        </div>
+                        <div class="col-4 profile-btn">
+                            <input type="radio" class="d-none" name="profile" id="p-deep" value="deep">
+                            <label for="p-deep" class="d-block">
+                                <div class="profile-card">
+                                    <div class="icon text-danger"><i class="bi bi-shield-fill-exclamation"></i></div>
+                                    <div class="name">Deep</div>
+                                    <div class="dur">~60 min</div>
+                                    <div class="dur mt-1">All modules (aggressive)</div>
+                                </div>
+                            </label>
+                        </div>
+                    </div>
+                    <!-- Row 2: OWASP + API + OSINT -->
+                    <div class="row g-3 mt-1">
+                        <div class="col-4 profile-btn">
+                            <input type="radio" class="d-none" name="profile" id="p-owasp" value="owasp">
+                            <label for="p-owasp" class="d-block">
+                                <div class="profile-card" style="border-color:rgba(239,68,68,.3);background:rgba(239,68,68,.02);">
+                                    <div class="icon" style="color:#ef4444;"><i class="bi bi-fire"></i></div>
+                                    <div class="name">OWASP Top 10</div>
+                                    <div class="dur">~60 min</div>
+                                    <div class="dur mt-1">A01–A10 + exploitation</div>
+                                </div>
+                            </label>
+                        </div>
+                        <div class="col-4 profile-btn">
+                            <input type="radio" class="d-none" name="profile" id="p-api" value="api">
+                            <label for="p-api" class="d-block">
+                                <div class="profile-card">
+                                    <div class="icon" style="color:#8b5cf6;"><i class="bi bi-braces-asterisk"></i></div>
+                                    <div class="name">API Security</div>
+                                    <div class="dur">~30 min</div>
+                                    <div class="dur mt-1">API + IDOR + injection</div>
+                                </div>
+                            </label>
+                        </div>
+                        <div class="col-4 profile-btn">
+                            <input type="radio" class="d-none" name="profile" id="p-osint" value="osint">
+                            <label for="p-osint" class="d-block">
+                                <div class="profile-card">
+                                    <div class="icon" style="color:#0ea5e9;"><i class="bi bi-search-heart"></i></div>
+                                    <div class="name">OSINT</div>
+                                    <div class="dur">~30 min</div>
+                                    <div class="dur mt-1">Passive recon only</div>
+                                </div>
+                            </label>
+                        </div>
+                    </div>
+                    <!-- Row 3: Full Auto Pentest -->
+                    <div class="row g-3 mt-1">
+                        <div class="col-12 profile-btn">
+                            <input type="radio" class="d-none" name="profile" id="p-autopentest" value="autopentest">
+                            <label for="p-autopentest" class="d-block">
+                                <div class="profile-card" style="border-color:rgba(220,38,38,.4);background:linear-gradient(135deg,rgba(220,38,38,.04),rgba(124,58,237,.04));text-align:left;display:flex;align-items:center;gap:16px;padding:16px 20px;">
+                                    <div class="icon" style="color:#dc2626;font-size:28px;flex-shrink:0;"><i class="bi bi-robot"></i></div>
+                                    <div>
+                                        <div class="name" style="font-size:15px;">Full Auto Pentest</div>
+                                        <div class="dur" style="font-size:12px;margin-top:2px;">All modules + auto-exploitation + professional report</div>
+                                        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+                                            <span style="font-size:10px;background:rgba(220,38,38,.1);color:#dc2626;padding:2px 8px;border-radius:4px;font-weight:700;">RECON</span>
+                                            <span style="font-size:10px;background:rgba(220,38,38,.1);color:#dc2626;padding:2px 8px;border-radius:4px;font-weight:700;">DETECT</span>
+                                            <span style="font-size:10px;background:rgba(220,38,38,.1);color:#dc2626;padding:2px 8px;border-radius:4px;font-weight:700;">EXPLOIT</span>
+                                            <span style="font-size:10px;background:rgba(220,38,38,.1);color:#dc2626;padding:2px 8px;border-radius:4px;font-weight:700;">REPORT</span>
+                                        </div>
+                                    </div>
+                                    <div style="margin-left:auto;text-align:right;flex-shrink:0;">
+                                        <div style="font-size:13px;font-weight:700;color:#dc2626;">~3 hrs</div>
+                                        <div style="font-size:10px;color:var(--text-muted);">full engagement</div>
+                                    </div>
+                                </div>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Modules -->
+            <div class="wb-card mb-4">
+                <div class="wb-card-header">
+                    <h5><i class="bi bi-puzzle-fill"></i> Scan Modules</h5>
+                </div>
+                <div class="wb-card-body">
+                    <!-- Mode toggle -->
+                    <div class="d-flex align-items-center gap-2 mb-3 flex-wrap">
+                        <div class="d-flex align-items-center gap-1" style="background:#f3f4f6;border-radius:8px;padding:3px;">
+                            <button type="button" id="btnUseProfile" onclick="setModuleMode('profile')"
+                                    class="btn-wb btn-wb-sm active-mode-btn"
+                                    style="font-size:11px;padding:4px 10px;border-radius:6px;">
+                                <i class="bi bi-sliders"></i> Use Profile Defaults
+                            </button>
+                            <button type="button" id="btnCustom" onclick="setModuleMode('custom')"
+                                    class="btn-wb btn-wb-outline btn-wb-sm"
+                                    style="font-size:11px;padding:4px 10px;border-radius:6px;">
+                                <i class="bi bi-list-check"></i> Custom Selection
+                            </button>
+                        </div>
+                        <span id="profileDefaultsNote" style="font-size:12px;color:var(--accent);font-weight:600;">
+                            <i class="bi bi-check-circle-fill"></i> Profile modules will be used automatically
+                        </span>
+                    </div>
+
+                    <!-- Custom module grid (hidden by default) -->
+                    <div id="modulesCustomSection" style="display:none;">
+                        <div class="d-flex gap-2 mb-2 flex-wrap">
+                            <button type="button" onclick="selectAllModules(true)"
+                                    class="btn-wb btn-wb-outline btn-wb-sm" style="font-size:11px;padding:3px 10px;">
+                                <i class="bi bi-check2-all"></i> All
+                            </button>
+                            <button type="button" onclick="selectAllModules(false)"
+                                    class="btn-wb btn-wb-outline btn-wb-sm" style="font-size:11px;padding:3px 10px;">
+                                <i class="bi bi-x-lg"></i> None
+                            </button>
+                        </div>
+                        <div id="modulesContainer" class="row g-2">
+                            <div class="col-12 text-center py-3" id="modulesLoading">
+                                <div class="spinner-border spinner-border-sm text-primary" role="status"></div>
+                                <span class="ms-2 text-muted" style="font-size:13px;">Loading modules...</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Advanced Options -->
+            <div class="wb-card mb-4">
+                <div class="wb-card-header" style="cursor:pointer;" data-bs-toggle="collapse" data-bs-target="#advancedCollapse">
+                    <h5><i class="bi bi-sliders"></i> Advanced Options</h5>
+                    <i class="bi bi-chevron-down" style="color:var(--text-muted);font-size:12px;"></i>
+                </div>
+                <div id="advancedCollapse" class="collapse">
+                    <div class="wb-card-body">
+                        <div class="row g-3">
+                            <div class="col-12">
+                                <label class="form-label fw-semibold" style="font-size:13px;">Authentication Cookie</label>
+                                <input type="text" class="form-control" id="cookie" name="cookie"
+                                       placeholder="session=abc123; token=xyz"
+                                       style="border-color:var(--border-color);font-size:13px;">
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label fw-semibold" style="font-size:13px;">Custom Headers</label>
+                                <textarea class="form-control" id="header" name="header" rows="2"
+                                          placeholder="Authorization: Bearer token&#10;X-Custom-Header: value"
+                                          style="border-color:var(--border-color);font-size:13px;"></textarea>
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label fw-semibold" style="font-size:13px;">Proxy URL</label>
+                                <input type="text" class="form-control" id="proxy" name="proxy"
+                                       placeholder="http://127.0.0.1:8080"
+                                       style="border-color:var(--border-color);font-size:13px;">
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label fw-semibold" style="font-size:13px;">Rate Limit (req/sec)</label>
+                                <input type="number" class="form-control" id="rate_limit" name="rate_limit"
+                                       value="10" min="1" max="100"
+                                       style="border-color:var(--border-color);font-size:13px;">
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label fw-semibold" style="font-size:13px;">Threads</label>
+                                <input type="number" class="form-control" id="threads" name="threads"
+                                       value="10" min="1" max="50"
+                                       style="border-color:var(--border-color);font-size:13px;">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- IDOR Configuration -->
+            <div class="wb-card mb-4" style="border-color:rgba(124,58,237,.25);">
+                <div class="wb-card-header" style="cursor:pointer;background:linear-gradient(90deg,rgba(124,58,237,.06),transparent);"
+                     data-bs-toggle="collapse" data-bs-target="#idorCollapse">
+                    <h5><i class="bi bi-person-lock"></i> IDOR Configuration
+                        <span style="font-size:11px;font-weight:400;color:var(--accent);margin-left:8px;">Real Authenticated Testing</span>
+                    </h5>
+                    <i class="bi bi-chevron-down" style="color:var(--text-muted);font-size:12px;"></i>
+                </div>
+                <div id="idorCollapse" class="collapse">
+                    <div class="wb-card-body">
+
+                        <!-- Mode selector -->
+                        <div class="mb-4">
+                            <label class="form-label fw-bold" style="font-size:13px;">IDOR Scan Mode</label>
+                            <div class="row g-2" id="idorModeRow">
+                                <div class="col-4">
+                                    <div class="idor-mode-card" data-mode="passive" onclick="setIdorMode('passive')" style="border:1.5px solid var(--border-color);border-radius:10px;padding:12px;cursor:pointer;text-align:center;background:#fafafa;transition:all .2s;">
+                                        <i class="bi bi-wifi-off" style="font-size:20px;color:var(--text-muted);"></i>
+                                        <div style="font-weight:700;font-size:13px;margin-top:6px;">Passive</div>
+                                        <div style="font-size:11px;color:var(--text-muted);">No credentials.<br>URL-based ID fuzzing.</div>
+                                    </div>
+                                </div>
+                                <div class="col-4">
+                                    <div class="idor-mode-card" data-mode="auth_unauth" onclick="setIdorMode('auth_unauth')" style="border:1.5px solid var(--border-color);border-radius:10px;padding:12px;cursor:pointer;text-align:center;background:#fafafa;transition:all .2s;">
+                                        <i class="bi bi-person-slash" style="font-size:20px;color:#f97316;"></i>
+                                        <div style="font-weight:700;font-size:13px;margin-top:6px;">Auth vs Unauth</div>
+                                        <div style="font-size:11px;color:var(--text-muted);">1 account.<br>Replay objects without auth.</div>
+                                    </div>
+                                </div>
+                                <div class="col-4">
+                                    <div class="idor-mode-card" data-mode="dual_user" onclick="setIdorMode('dual_user')" style="border:1.5px solid var(--border-color);border-radius:10px;padding:12px;cursor:pointer;text-align:center;background:#fafafa;transition:all .2s;">
+                                        <i class="bi bi-people-fill" style="font-size:20px;color:var(--accent);"></i>
+                                        <div style="font-weight:700;font-size:13px;margin-top:6px;">Dual User</div>
+                                        <div style="font-size:11px;color:var(--text-muted);">2 accounts.<br>True horizontal IDOR.</div>
+                                    </div>
+                                </div>
+                            </div>
+                            <input type="hidden" id="idor_mode" name="idor_mode" value="passive">
+                        </div>
+
+                        <!-- Mode explanation -->
+                        <div id="idorModeHelp" class="wb-alert wb-alert-info mb-3" style="font-size:12px;line-height:1.7;">
+                            <b>Passive mode:</b> Discovers endpoints via katana + gau + waybackurls and fuzzes numeric IDs unauthenticated. No credentials needed.
+                        </div>
+
+                        <!-- Credential fields -->
+                        <div id="idorCredFields">
+                            <!-- User A -->
+                            <div id="userASection" style="display:none;">
+                                <div style="font-size:12px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px;">
+                                    <i class="bi bi-person-fill-check"></i> User A — Primary Account (Attacker / Your Account)
+                                </div>
+                                <div class="row g-3 mb-3">
+                                    <div class="col-12">
+                                        <label class="form-label" style="font-size:12px;font-weight:600;">Session Cookie</label>
+                                        <input type="text" class="form-control" id="idor_cookie_a" name="idor_cookie_a"
+                                               placeholder="session=eyJ...; csrf=abc123"
+                                               style="border-color:rgba(124,58,237,.3);font-size:13px;font-family:monospace;">
+                                        <div class="form-text">Copy from browser DevTools → Application → Cookies</div>
+                                    </div>
+                                    <div class="col-12">
+                                        <label class="form-label" style="font-size:12px;font-weight:600;">Authorization Header <span style="color:var(--text-muted);font-weight:400;">(optional)</span></label>
+                                        <input type="text" class="form-control" id="idor_header_a" name="idor_header_a"
+                                               placeholder="Authorization: Bearer eyJhbGci..."
+                                               style="border-color:rgba(124,58,237,.3);font-size:13px;font-family:monospace;">
+                                        <div class="form-text">For JWT/Bearer token auth. Prefix with "Authorization: "</div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- User B -->
+                            <div id="userBSection" style="display:none;">
+                                <div style="font-size:12px;font-weight:700;color:#f97316;text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px;">
+                                    <i class="bi bi-person-fill"></i> User B — Victim Account (Different User, Same Role)
+                                </div>
+                                <div class="row g-3">
+                                    <div class="col-12">
+                                        <label class="form-label" style="font-size:12px;font-weight:600;">Session Cookie</label>
+                                        <input type="text" class="form-control" id="idor_cookie_b" name="idor_cookie_b"
+                                               placeholder="session=eyJ...; csrf=xyz789"
+                                               style="border-color:rgba(249,115,22,.3);font-size:13px;font-family:monospace;">
+                                    </div>
+                                    <div class="col-12">
+                                        <label class="form-label" style="font-size:12px;font-weight:600;">Authorization Header <span style="color:var(--text-muted);font-weight:400;">(optional)</span></label>
+                                        <input type="text" class="form-control" id="idor_header_b" name="idor_header_b"
+                                               placeholder="Authorization: Bearer eyJhbGci..."
+                                               style="border-color:rgba(249,115,22,.3);font-size:13px;font-family:monospace;">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- How to get cookies guide -->
+                        <div class="mt-3" style="font-size:11px;color:var(--text-muted);background:#f8f9fc;border-radius:8px;padding:12px 14px;border:1px solid var(--border-color);">
+                            <b>How to get session cookie:</b><br>
+                            1. Login to the target app in Chrome/Firefox<br>
+                            2. Open DevTools (F12) → Application tab → Cookies → select the domain<br>
+                            3. Copy all cookie name=value pairs separated by semicolons<br>
+                            <b>How to get JWT Bearer token:</b><br>
+                            DevTools → Network → click any API request → Headers → find <code>Authorization: Bearer eyJ...</code>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Auto Pentest Mode -->
+            <div class="wb-card mb-4" style="border-color:rgba(220,38,38,.3);">
+                <div class="wb-card-body" style="padding:16px 20px;">
+                    <div class="autopentest-toggle d-flex align-items-start gap-3" id="autoPentestToggle">
+                        <div style="flex:1;">
+                            <div style="display:flex;align-items:center;gap-10px;margin-bottom:6px;">
+                                <i class="bi bi-robot" style="font-size:20px;color:#dc2626;margin-right:8px;"></i>
+                                <span style="font-weight:800;font-size:14px;color:#1e1e3a;">Auto Pentest Mode</span>
+                                <span style="font-size:11px;color:#dc2626;font-weight:600;margin-left:8px;">Phase 3: Automated Exploitation</span>
+                            </div>
+                            <p style="font-size:12px;color:var(--text-muted);margin:0 0 10px 0;line-height:1.7;">
+                                After detection, <strong>automatically exploit every confirmed finding</strong> —
+                                SQLi dump, XSS PoC, path traversal file read, JWT forge, SSRF probe,
+                                command injection shell, .env credential extraction, and more.
+                                Final output is a <strong>professional pentest report</strong> with CVSS scores and exploitation evidence.
+                            </p>
+                            <div id="autoPentestDetails" style="display:none;">
+                                <div class="row g-2 mb-2">
+                                    <div class="col-auto">
+                                        <div style="font-size:11px;background:#fff0f0;border:1px solid rgba(220,38,38,.2);border-radius:6px;padding:6px 12px;color:#dc2626;font-weight:600;">
+                                            <i class="bi bi-database-fill-exclamation"></i> SQLi → sqlmap --dump
+                                        </div>
+                                    </div>
+                                    <div class="col-auto">
+                                        <div style="font-size:11px;background:#fff0f0;border:1px solid rgba(220,38,38,.2);border-radius:6px;padding:6px 12px;color:#dc2626;font-weight:600;">
+                                            <i class="bi bi-code-slash"></i> XSS → dalfox PoC
+                                        </div>
+                                    </div>
+                                    <div class="col-auto">
+                                        <div style="font-size:11px;background:#fff0f0;border:1px solid rgba(220,38,38,.2);border-radius:6px;padding:6px 12px;color:#dc2626;font-weight:600;">
+                                            <i class="bi bi-terminal-fill"></i> CMDi → commix shell
+                                        </div>
+                                    </div>
+                                    <div class="col-auto">
+                                        <div style="font-size:11px;background:#fff0f0;border:1px solid rgba(220,38,38,.2);border-radius:6px;padding:6px 12px;color:#dc2626;font-weight:600;">
+                                            <i class="bi bi-key-fill"></i> JWT → token forge
+                                        </div>
+                                    </div>
+                                    <div class="col-auto">
+                                        <div style="font-size:11px;background:#fff0f0;border:1px solid rgba(220,38,38,.2);border-radius:6px;padding:6px 12px;color:#dc2626;font-weight:600;">
+                                            <i class="bi bi-hdd-network-fill"></i> SSRF → internal probe
+                                        </div>
+                                    </div>
+                                    <div class="col-auto">
+                                        <div style="font-size:11px;background:#fff0f0;border:1px solid rgba(220,38,38,.2);border-radius:6px;padding:6px 12px;color:#dc2626;font-weight:600;">
+                                            <i class="bi bi-file-earmark-lock2-fill"></i> .env → cred extract
+                                        </div>
+                                    </div>
+                                    <div class="col-auto">
+                                        <div style="font-size:11px;background:#fff0f0;border:1px solid rgba(220,38,38,.2);border-radius:6px;padding:6px 12px;color:#dc2626;font-weight:600;">
+                                            <i class="bi bi-git"></i> .git → code dump
+                                        </div>
+                                    </div>
+                                    <div class="col-auto">
+                                        <div style="font-size:11px;background:#fff0f0;border:1px solid rgba(220,38,38,.2);border-radius:6px;padding:6px 12px;color:#dc2626;font-weight:600;">
+                                            <i class="bi bi-file-earmark-richtext-fill"></i> Professional PDF report
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="wb-alert wb-alert-warning" style="font-size:11px;padding:8px 12px;">
+                                    <i class="bi bi-exclamation-triangle-fill"></i>
+                                    <strong>Warning:</strong> Auto exploitation makes active requests beyond passive detection.
+                                    Only use on systems you have explicit written authorization to pentest.
+                                </div>
+                            </div>
+                        </div>
+                        <label class="toggle-switch" style="margin-top:2px;">
+                            <input type="checkbox" id="auto_pentest" name="auto_pentest"
+                                   onchange="toggleAutoPentest(this.checked)">
+                            <span class="toggle-slider"></span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- OWASP Attack Configuration -->
+            <div class="wb-card mb-4" id="owaspConfigCard" style="display:none;border-color:rgba(239,68,68,.25);">
+                <div class="wb-card-header" style="cursor:pointer;background:linear-gradient(90deg,rgba(239,68,68,.06),transparent);"
+                     data-bs-toggle="collapse" data-bs-target="#owaspCollapse">
+                    <h5><i class="bi bi-fire" style="color:#ef4444;"></i> OWASP Attack Categories
+                        <span style="font-size:11px;font-weight:400;color:#ef4444;margin-left:8px;">Select which A01–A10 checks to run</span>
+                    </h5>
+                    <i class="bi bi-chevron-down" style="color:var(--text-muted);font-size:12px;"></i>
+                </div>
+                <div id="owaspCollapse" class="collapse show">
+                    <div class="wb-card-body">
+                        <div class="d-flex align-items-center gap-2 mb-3 flex-wrap">
+                            <button type="button" onclick="selectAllOwasp(true)"
+                                    class="btn-wb btn-wb-outline btn-wb-sm" style="font-size:11px;padding:3px 12px;">
+                                <i class="bi bi-check2-all"></i> All
+                            </button>
+                            <button type="button" onclick="selectAllOwasp(false)"
+                                    class="btn-wb btn-wb-outline btn-wb-sm" style="font-size:11px;padding:3px 12px;">
+                                <i class="bi bi-x-lg"></i> None
+                            </button>
+                            <span style="font-size:12px;color:var(--text-muted);">
+                                <i class="bi bi-info-circle"></i> Unchecked categories will be skipped
+                            </span>
+                        </div>
+                        <div class="row g-2" id="owaspCategoryGrid">
+                            <!-- A01 -->
+                            <div class="col-sm-6 col-md-4">
+                                <label class="owasp-cat-card" for="owasp-A01">
+                                    <input type="checkbox" id="owasp-A01" value="A01" checked
+                                           onchange="toggleOwaspCard(this)">
+                                    <div class="owasp-cat-inner">
+                                        <div class="d-flex align-items-center gap-2 mb-1">
+                                            <span class="owasp-badge" style="background:rgba(239,68,68,.15);color:#ef4444;">A01</span>
+                                            <span class="owasp-name">Broken Access Control</span>
+                                        </div>
+                                        <div class="owasp-desc">Path traversal · Forced browsing · Verb tampering · IDOR probe</div>
+                                        <div class="owasp-attacks">8 traversal · 19 forced paths · verb check</div>
+                                    </div>
+                                </label>
+                            </div>
+                            <!-- A02 -->
+                            <div class="col-sm-6 col-md-4">
+                                <label class="owasp-cat-card" for="owasp-A02">
+                                    <input type="checkbox" id="owasp-A02" value="A02" checked
+                                           onchange="toggleOwaspCard(this)">
+                                    <div class="owasp-cat-inner">
+                                        <div class="d-flex align-items-center gap-2 mb-1">
+                                            <span class="owasp-badge" style="background:rgba(234,179,8,.15);color:#ca8a04;">A02</span>
+                                            <span class="owasp-name">Cryptographic Failures</span>
+                                        </div>
+                                        <div class="owasp-desc">Cleartext creds · HTTP site · Mixed content · No Secure cookie flag</div>
+                                        <div class="owasp-attacks">10 config files · cookie flags · mixed content</div>
+                                    </div>
+                                </label>
+                            </div>
+                            <!-- A03 -->
+                            <div class="col-sm-6 col-md-4">
+                                <label class="owasp-cat-card" for="owasp-A03">
+                                    <input type="checkbox" id="owasp-A03" value="A03" checked
+                                           onchange="toggleOwaspCard(this)">
+                                    <div class="owasp-cat-inner">
+                                        <div class="d-flex align-items-center gap-2 mb-1">
+                                            <span class="owasp-badge" style="background:rgba(239,68,68,.15);color:#ef4444;">A03</span>
+                                            <span class="owasp-name">Injection</span>
+                                        </div>
+                                        <div class="owasp-desc">SSTI · XXE · Command injection · LDAP · NoSQL · HTML · XPath</div>
+                                        <div class="owasp-attacks">9 SSTI · 2 XXE · commix CMDi · NoSQL</div>
+                                    </div>
+                                </label>
+                            </div>
+                            <!-- A04 -->
+                            <div class="col-sm-6 col-md-4">
+                                <label class="owasp-cat-card" for="owasp-A04">
+                                    <input type="checkbox" id="owasp-A04" value="A04" checked
+                                           onchange="toggleOwaspCard(this)">
+                                    <div class="owasp-cat-inner">
+                                        <div class="d-flex align-items-center gap-2 mb-1">
+                                            <span class="owasp-badge" style="background:rgba(249,115,22,.15);color:#ea580c;">A04</span>
+                                            <span class="owasp-name">Insecure Design</span>
+                                        </div>
+                                        <div class="owasp-desc">Rate-limit bypass · Mass assignment · Business logic</div>
+                                        <div class="owasp-attacks">12 rapid requests · 9 privileged fields</div>
+                                    </div>
+                                </label>
+                            </div>
+                            <!-- A05 -->
+                            <div class="col-sm-6 col-md-4">
+                                <label class="owasp-cat-card" for="owasp-A05">
+                                    <input type="checkbox" id="owasp-A05" value="A05" checked
+                                           onchange="toggleOwaspCard(this)">
+                                    <div class="owasp-cat-inner">
+                                        <div class="d-flex align-items-center gap-2 mb-1">
+                                            <span class="owasp-badge" style="background:rgba(234,179,8,.15);color:#ca8a04;">A05</span>
+                                            <span class="owasp-name">Security Misconfiguration</span>
+                                        </div>
+                                        <div class="owasp-desc">28 exposed files · HTTP TRACE · Directory listing · Debug info</div>
+                                        <div class="owasp-attacks">.env · .git · phpinfo · swagger · actuator</div>
+                                    </div>
+                                </label>
+                            </div>
+                            <!-- A06 -->
+                            <div class="col-sm-6 col-md-4">
+                                <label class="owasp-cat-card" for="owasp-A06">
+                                    <input type="checkbox" id="owasp-A06" value="A06" checked
+                                           onchange="toggleOwaspCard(this)">
+                                    <div class="owasp-cat-inner">
+                                        <div class="d-flex align-items-center gap-2 mb-1">
+                                            <span class="owasp-badge" style="background:rgba(59,130,246,.15);color:#2563eb;">A06</span>
+                                            <span class="owasp-name">Vulnerable Components</span>
+                                        </div>
+                                        <div class="owasp-desc">Server header CVEs · nuclei CVE templates · retire.js</div>
+                                        <div class="owasp-attacks">Nuclei CVE scan · JS library auditing</div>
+                                    </div>
+                                </label>
+                            </div>
+                            <!-- A07 -->
+                            <div class="col-sm-6 col-md-4">
+                                <label class="owasp-cat-card" for="owasp-A07">
+                                    <input type="checkbox" id="owasp-A07" value="A07" checked
+                                           onchange="toggleOwaspCard(this)">
+                                    <div class="owasp-cat-inner">
+                                        <div class="d-flex align-items-center gap-2 mb-1">
+                                            <span class="owasp-badge" style="background:rgba(239,68,68,.15);color:#ef4444;">A07</span>
+                                            <span class="owasp-name">Authentication Failures</span>
+                                        </div>
+                                        <div class="owasp-desc">JWT alg:none · HS256 weak secret · Session fixation · Brute-force</div>
+                                        <div class="owasp-attacks">4 JWT attacks · 19 weak secrets · token forge</div>
+                                    </div>
+                                </label>
+                            </div>
+                            <!-- A08 -->
+                            <div class="col-sm-6 col-md-4">
+                                <label class="owasp-cat-card" for="owasp-A08">
+                                    <input type="checkbox" id="owasp-A08" value="A08" checked
+                                           onchange="toggleOwaspCard(this)">
+                                    <div class="owasp-cat-inner">
+                                        <div class="d-flex align-items-center gap-2 mb-1">
+                                            <span class="owasp-badge" style="background:rgba(249,115,22,.15);color:#ea580c;">A08</span>
+                                            <span class="owasp-name">Data Integrity Failures</span>
+                                        </div>
+                                        <div class="owasp-desc">Missing SRI on CDN · Insecure deserialization indicators</div>
+                                        <div class="owasp-attacks">SRI check · Java/PHP deser probes</div>
+                                    </div>
+                                </label>
+                            </div>
+                            <!-- A09 -->
+                            <div class="col-sm-6 col-md-4">
+                                <label class="owasp-cat-card" for="owasp-A09">
+                                    <input type="checkbox" id="owasp-A09" value="A09" checked
+                                           onchange="toggleOwaspCard(this)">
+                                    <div class="owasp-cat-inner">
+                                        <div class="d-flex align-items-center gap-2 mb-1">
+                                            <span class="owasp-badge" style="background:rgba(107,114,128,.15);color:#6b7280;">A09</span>
+                                            <span class="owasp-name">Logging Failures</span>
+                                        </div>
+                                        <div class="owasp-desc">Missing CSP · Stack traces · Exposed monitoring dashboards</div>
+                                        <div class="owasp-attacks">Kibana · Grafana · Prometheus · Elastic</div>
+                                    </div>
+                                </label>
+                            </div>
+                            <!-- A10 -->
+                            <div class="col-sm-6 col-md-4">
+                                <label class="owasp-cat-card" for="owasp-A10">
+                                    <input type="checkbox" id="owasp-A10" value="A10" checked
+                                           onchange="toggleOwaspCard(this)">
+                                    <div class="owasp-cat-inner">
+                                        <div class="d-flex align-items-center gap-2 mb-1">
+                                            <span class="owasp-badge" style="background:rgba(239,68,68,.15);color:#ef4444;">A10</span>
+                                            <span class="owasp-name">SSRF</span>
+                                        </div>
+                                        <div class="owasp-desc">12 SSRF targets · 20+ params · 9 headers · Open redirect chain</div>
+                                        <div class="owasp-attacks">AWS/GCP metadata · Redis · localhost · IPv6</div>
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+                        <!-- Custom Payloads section -->
+                        <div class="mt-3">
+                            <div onclick="toggleCustomPayloads(this)"
+                                 style="cursor:pointer;display:flex;align-items:center;gap:8px;padding:8px 10px;
+                                        border-radius:8px;background:#f8f9fc;border:1px solid var(--border-color);">
+                                <i class="bi bi-pencil-square" style="color:var(--accent);font-size:14px;"></i>
+                                <span style="font-size:12px;font-weight:700;color:var(--text-main);">Custom Payloads</span>
+                                <span style="font-size:11px;color:var(--text-muted);">Add your own attack payloads (optional)</span>
+                                <i class="bi bi-chevron-down ms-auto payload-chevron" style="font-size:11px;color:var(--text-muted);transition:transform .2s;"></i>
+                            </div>
+                            <div id="customPayloadSection" style="display:none;margin-top:8px;">
+
+                                <!-- A01 Traversal -->
+                                <div class="payload-group">
+                                    <div class="payload-group-header" onclick="togglePayloadGroup(this)">
+                                        <span><span style="color:#ef4444;">A01</span> Path Traversal Payloads</span>
+                                        <i class="bi bi-chevron-down" style="font-size:10px;"></i>
+                                    </div>
+                                    <div style="display:none;">
+                                        <textarea id="payload_A01" placeholder="../../../etc/shadow&#10;..%2F..%2Fetc%2Fshadow&#10;....//....//etc/shadow"></textarea>
+                                        <div class="payload-format-hint">One payload per line. These are tested in ?file=, ?path=, ?include= etc.</div>
+                                    </div>
+                                </div>
+
+                                <!-- A01 Admin paths -->
+                                <div class="payload-group">
+                                    <div class="payload-group-header" onclick="togglePayloadGroup(this)">
+                                        <span><span style="color:#ef4444;">A01</span> Admin/Forced Browsing Paths</span>
+                                        <i class="bi bi-chevron-down" style="font-size:10px;"></i>
+                                    </div>
+                                    <div style="display:none;">
+                                        <textarea id="payload_A01_paths" placeholder="/admin/users&#10;/admin/settings&#10;/internal/api&#10;/management/config"></textarea>
+                                        <div class="payload-format-hint">One path per line. HTTP 200 responses will be flagged as forced browsing.</div>
+                                    </div>
+                                </div>
+
+                                <!-- A03 SSTI -->
+                                <div class="payload-group">
+                                    <div class="payload-group-header" onclick="togglePayloadGroup(this)">
+                                        <span><span style="color:#ef4444;">A03</span> SSTI Payloads</span>
+                                        <i class="bi bi-chevron-down" style="font-size:10px;"></i>
+                                    </div>
+                                    <div style="display:none;">
+                                        <textarea id="payload_A03_ssti" placeholder="{{1337*1337}}::1787569::Jinja2&#10;${1337*1337}::1787569::FreeMarker&#10;%{1337*1337}::1787569::Struts2"></textarea>
+                                        <div class="payload-format-hint">Format: <code>payload</code>  OR  <code>payload::expected_output::engine_name</code></div>
+                                    </div>
+                                </div>
+
+                                <!-- A03 Command Injection -->
+                                <div class="payload-group">
+                                    <div class="payload-group-header" onclick="togglePayloadGroup(this)">
+                                        <span><span style="color:#ef4444;">A03</span> Command Injection Payloads</span>
+                                        <i class="bi bi-chevron-down" style="font-size:10px;"></i>
+                                    </div>
+                                    <div style="display:none;">
+                                        <textarea id="payload_A03_cmdi" placeholder=";cat /etc/passwd&#10;|cat /etc/shadow&#10;`cat /etc/passwd`&#10;$(cat /etc/passwd)"></textarea>
+                                        <div class="payload-format-hint">One payload per line. Appended to IP/hostname values like <code>127.0.0.1;cat /etc/passwd</code></div>
+                                    </div>
+                                </div>
+
+                                <!-- A05 Exposed Files -->
+                                <div class="payload-group">
+                                    <div class="payload-group-header" onclick="togglePayloadGroup(this)">
+                                        <span><span style="color:#eab308;">A05</span> Exposed File Paths</span>
+                                        <i class="bi bi-chevron-down" style="font-size:10px;"></i>
+                                    </div>
+                                    <div style="display:none;">
+                                        <textarea id="payload_A05" placeholder="/.kube/config&#10;/app/config/database.yml&#10;/api/v2/swagger.json::swagger::Custom API docs&#10;/.terraform/terraform.tfstate"></textarea>
+                                        <div class="payload-format-hint">Format: <code>/path</code>  OR  <code>/path::indicator_string::label</code></div>
+                                    </div>
+                                </div>
+
+                                <!-- A07 JWT Secrets -->
+                                <div class="payload-group">
+                                    <div class="payload-group-header" onclick="togglePayloadGroup(this)">
+                                        <span><span style="color:#ef4444;">A07</span> JWT Secret Wordlist</span>
+                                        <i class="bi bi-chevron-down" style="font-size:10px;"></i>
+                                    </div>
+                                    <div style="display:none;">
+                                        <textarea id="payload_A07" placeholder="myproductionsecret&#10;app_jwt_key_2024&#10;company_name_secret&#10;v3ryS3cur3K3y!"></textarea>
+                                        <div class="payload-format-hint">One secret per line. These are tried as HS256 HMAC signing keys against any JWT found.</div>
+                                    </div>
+                                </div>
+
+                                <!-- A10 SSRF Targets -->
+                                <div class="payload-group">
+                                    <div class="payload-group-header" onclick="togglePayloadGroup(this)">
+                                        <span><span style="color:#ef4444;">A10</span> SSRF Targets</span>
+                                        <i class="bi bi-chevron-down" style="font-size:10px;"></i>
+                                    </div>
+                                    <div style="display:none;">
+                                        <textarea id="payload_A10" placeholder="http://internal-api.company.local/&#10;http://192.168.1.1/admin&#10;http://10.0.0.5:8080/::welcome::Internal app&#10;http://169.254.169.254/latest/user-data/::user-data::AWS user-data"></textarea>
+                                        <div class="payload-format-hint">Format: <code>http://target/</code>  OR  <code>http://target/::indicator_string::label</code></div>
+                                    </div>
+                                </div>
+
+                            </div>
+                        </div>
+
+                        <div class="mt-3" style="font-size:11px;color:var(--text-muted);background:#fff8f8;border-radius:8px;padding:10px 14px;border:1px solid rgba(239,68,68,.15);">
+                            <i class="bi bi-info-circle-fill" style="color:#ef4444;"></i>
+                            <b>Tip:</b> Select only the categories you want to test to speed up the scan.
+                            All categories are selected by default when using the OWASP profile.
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Legal Warning -->
+            <div class="wb-alert wb-alert-warning mb-4">
+                <i class="bi bi-exclamation-triangle-fill"></i>
+                <strong>Legal Warning:</strong> Only scan systems you have explicit written authorization to test.
+                Unauthorized scanning may violate laws in your jurisdiction.
+            </div>
+
+            <!-- Submit -->
+            <div class="d-grid gap-2">
+                <button type="submit" class="btn-wb" style="padding:12px;font-size:15px;border-radius:10px;">
+                    <i class="bi bi-play-circle-fill"></i> Launch Scan
+                </button>
+                <a href="/" class="btn-wb btn-wb-outline" style="padding:10px;font-size:14px;border-radius:10px;justify-content:center;">
+                    <i class="bi bi-arrow-left"></i> Back to Dashboard
+                </a>
+            </div>
+
+        </form>
+    </div>
+
+    <!-- Sidebar info -->
+    <div class="col-lg-4">
+        <div class="wb-card mb-3">
+            <div class="wb-card-header">
+                <h5><i class="bi bi-info-circle"></i> What Gets Tested</h5>
+            </div>
+            <div class="wb-card-body p-3">
+                <ul style="font-size:13px;color:var(--text-muted);padding-left:18px;margin:0;line-height:2;">
+                    <li>Security response headers</li>
+                    <li>Information disclosure</li>
+                    <li>Directory/file enumeration (200 OK)</li>
+                    <li>SSL/TLS configuration</li>
+                    <li>Vulnerability templates (Nuclei)</li>
+                    <li>SQL / XSS / command injection</li>
+                    <li>API security issues</li>
+                    <li>CORS misconfiguration</li>
+                    <li>JavaScript secrets</li>
+                    <li>Reconnaissance &amp; subdomains</li>
+                </ul>
+            </div>
+        </div>
+        <div class="wb-card">
+            <div class="wb-card-header">
+                <h5><i class="bi bi-shield-check"></i> Tips</h5>
+            </div>
+            <div class="wb-card-body p-3">
+                <p style="font-size:12px;color:var(--text-muted);line-height:1.7;margin:0;">
+                    Use <strong>Quick</strong> for a rapid sanity check.<br>
+                    Use <strong>Standard</strong> for most assessments.<br>
+                    Use <strong>Deep</strong> for full penetration testing — it may take up to an hour.
+                </p>
             </div>
         </div>
     </div>
 </div>
 
-<!-- Scan Progress Modal -->
-<div class="modal fade" id="scanProgressModal" tabindex="-1" data-bs-backdrop="static">
-    <div class="modal-dialog modal-lg">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title">
-                    <i class="bi bi-activity"></i> Scan in Progress
-                </h5>
-            </div>
-            <div class="modal-body">
-                <div class="mb-3">
-                    <strong>Target:</strong> <span id="modalTarget"></span><br>
-                    <strong>Profile:</strong> <span id="modalProfile"></span><br>
-                    <strong>Scan ID:</strong> <code id="modalScanId"></code>
-                </div>
+<!-- ── SCAN PROGRESS MODAL ─────────────────────────────────── -->
+<div class="modal fade" id="scanProgressModal" tabindex="-1" data-bs-backdrop="static" data-bs-keyboard="false">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content" style="background:#0d0d1a;border:1px solid rgba(124,58,237,.3);border-radius:16px;overflow:hidden;">
 
-                <div class="mb-3">
-                    <div class="progress" style="height: 25px;">
-                        <div class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar"
-                             style="width: 100%">Scanning...</div>
+            <!-- Modal header -->
+            <div class="modal-header" style="background:#12122a;border-bottom:1px solid rgba(124,58,237,.2);padding:14px 20px;">
+                <div class="d-flex align-items-center gap-3 flex-wrap">
+                    <div class="scan-spinner" id="modalSpinner"></div>
+                    <div>
+                        <div style="color:#fff;font-weight:700;font-size:15px;" id="modalTarget">—</div>
+                        <div style="color:rgba(255,255,255,.4);font-size:11px;">
+                            Profile: <span id="modalProfile">—</span> &nbsp;|&nbsp;
+                            ID: <code id="modalScanId" style="color:var(--accent-light);font-size:11px;">—</code>
+                        </div>
                     </div>
                 </div>
-
-                <div class="mb-3">
-                    <h6>Live Log:</h6>
-                    <div class="log-container" id="liveLog">
-                        <div class="log-entry log-info">Initializing scan...</div>
-                    </div>
-                </div>
-
-                <div class="mb-3">
-                    <h6>Findings: <span id="findingsCount" class="badge bg-secondary">0</span></h6>
-                    <div id="findingsList"></div>
+                <div class="d-flex align-items-center gap-3 ms-auto">
+                    <span class="sev-badge sev-medium">
+                        <i class="bi bi-bug"></i> <span id="modalFcCount">0</span> findings
+                    </span>
+                    <span class="sev-badge status-running" id="modalStatusBadge">
+                        <i class="bi bi-hourglass-split"></i> Running
+                    </span>
                 </div>
             </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" onclick="goToDashboard()">
-                    <i class="bi bi-house"></i> Go to Dashboard
+
+            <!-- Progress bar -->
+            <div style="padding:0;background:#12122a;border-bottom:1px solid rgba(124,58,237,.1);">
+                <div id="modalProgressBar" class="wb-progress" style="border-radius:0;height:3px;">
+                    <div class="wb-progress-bar" style="width:100%;"></div>
+                </div>
+            </div>
+
+            <!-- Tab nav -->
+            <div style="background:#12122a;padding:0 16px;border-bottom:1px solid rgba(124,58,237,.1);">
+                <button class="progress-tab-btn active" onclick="switchTab('log')">
+                    <i class="bi bi-terminal"></i> Live Log
                 </button>
+                <button class="progress-tab-btn" onclick="switchTab('findings')">
+                    <i class="bi bi-shield-exclamation"></i> Findings
+                    <span id="tabFcBadge" class="sev-badge sev-medium ms-1" style="font-size:10px;padding:1px 6px;">0</span>
+                </button>
+            </div>
+
+            <!-- Modal body -->
+            <div class="modal-body p-0" style="background:#0d0d1a;">
+
+                <!-- Log tab -->
+                <div class="progress-tab-pane active" id="tab-log" style="padding:14px 16px;">
+                    <div class="log-terminal" id="modalLog" style="max-height:420px;">
+                        <div class="log-line"><span class="log-info">Initializing scan engine...</span></div>
+                    </div>
+                </div>
+
+                <!-- Findings tab -->
+                <div class="progress-tab-pane" id="tab-findings" style="padding:14px 16px;">
+                    <div id="modalFindings">
+                        <div class="text-center py-5" id="modalFindingsEmpty">
+                            <i class="bi bi-radar" style="font-size:36px;color:rgba(255,255,255,.15);"></i>
+                            <p style="color:rgba(255,255,255,.3);margin-top:12px;font-size:13px;">No findings yet — scan in progress...</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Modal footer -->
+            <div class="modal-footer" style="background:#12122a;border-top:1px solid rgba(124,58,237,.2);padding:12px 20px;gap:10px;">
+                <a href="/" class="btn-wb btn-wb-outline btn-wb-sm" style="color:rgba(255,255,255,.7);border-color:rgba(255,255,255,.2);">
+                    <i class="bi bi-speedometer2"></i> Dashboard
+                </a>
+                <a id="modalReportBtn" href="#" class="btn-wb btn-wb-sm" target="_blank"
+                   style="display:none;">
+                    <i class="bi bi-file-earmark-richtext"></i> View Report
+                </a>
+                <a id="modalPentestReportBtn" href="#" class="btn-wb btn-wb-sm" target="_blank"
+                   style="display:none;background:linear-gradient(135deg,#dc2626,#7c3aed);">
+                    <i class="bi bi-file-earmark-bar-graph-fill"></i> Full Pentest Report
+                </a>
             </div>
         </div>
     </div>
@@ -177,146 +1047,652 @@
 
 {% block extra_js %}
 <script>
-    let socket;
-    let currentScanId;
+let currentScanId = null;
 
-    // Load modules
-    fetch('/api/modules')
-        .then(response => response.json())
-        .then(data => {
-            if (data.success) {
-                const container = document.getElementById('modulesContainer');
-                container.innerHTML = data.modules.map(module => `
-                    <div class="col-md-6 mb-2">
-                        <div class="form-check">
-                            <input class="form-check-input" type="checkbox" value="${module.id}" id="module-${module.id}">
-                            <label class="form-check-label" for="module-${module.id}">
-                                <strong>${module.name}</strong>
-                                <span class="badge bg-${module.status === 'stable' ? 'success' : 'warning'} ms-1">${module.status}</span>
-                                <br><small class="text-muted">${module.description}</small>
-                            </label>
-                        </div>
-                    </div>
-                `).join('');
-            }
+// ── IDOR Mode ──────────────────────────────────────────────────
+const IDOR_MODE_HELP = {
+    passive:     '<b>Passive mode:</b> Discovers endpoints via katana + gau + waybackurls and fuzzes numeric IDs unauthenticated. No credentials needed.',
+    auth_unauth: '<b>Auth vs Unauth mode:</b> Crawl as User A (authenticated), then replay every discovered object WITHOUT credentials. Detects: endpoints that should require auth but don\'t. Provide User A cookie.',
+    dual_user:   '<b>Dual User mode (most powerful):</b> Crawl as User A, then access every object using User B\'s session. Detects TRUE horizontal IDOR — User B reading User A\'s private data. Provide both User A and User B cookies.',
+};
+
+function setIdorMode(mode) {
+    document.getElementById('idor_mode').value = mode;
+    document.querySelectorAll('.idor-mode-card').forEach(c => {
+        c.classList.toggle('selected', c.dataset.mode === mode);
+    });
+    document.getElementById('idorModeHelp').innerHTML = IDOR_MODE_HELP[mode] || '';
+
+    const showA = mode === 'auth_unauth' || mode === 'dual_user';
+    const showB = mode === 'dual_user';
+    document.getElementById('userASection').style.display = showA ? '' : 'none';
+    document.getElementById('userBSection').style.display = showB ? '' : 'none';
+}
+
+// Init IDOR mode
+setIdorMode('passive');
+
+// ── Auto Pentest Mode ─────────────────────────────────────────
+function toggleAutoPentest(on) {
+    const box = document.getElementById('autoPentestToggle');
+    const det = document.getElementById('autoPentestDetails');
+    box.classList.toggle('active', on);
+    det.style.display = on ? '' : 'none';
+}
+
+// ── OWASP category selector ───────────────────────────────────
+function toggleOwaspCard(checkbox) {
+    // visual feedback handled by CSS :has(input:checked)
+}
+
+function selectAllOwasp(checked) {
+    document.querySelectorAll('#owaspCategoryGrid input[type=checkbox]').forEach(cb => {
+        cb.checked = checked;
+    });
+}
+
+function getSelectedOwaspCategories() {
+    return Array.from(
+        document.querySelectorAll('#owaspCategoryGrid input[type=checkbox]:checked')
+    ).map(cb => cb.value);
+}
+
+function toggleCustomPayloads(headerEl) {
+    const section  = document.getElementById('customPayloadSection');
+    const chevron  = headerEl.querySelector('.payload-chevron');
+    const open     = section.style.display !== 'none';
+    section.style.display = open ? 'none' : '';
+    if (chevron) chevron.style.transform = open ? '' : 'rotate(180deg)';
+}
+
+function togglePayloadGroup(headerEl) {
+    const body    = headerEl.nextElementSibling;
+    const chevron = headerEl.querySelector('i.bi-chevron-down');
+    const open    = body.style.display !== 'none';
+    body.style.display = open ? 'none' : '';
+    headerEl.classList.toggle('open', !open);
+    if (chevron) chevron.style.transform = open ? '' : 'rotate(180deg)';
+}
+
+function getOwaspPayloads() {
+    function lines(id) {
+        const el = document.getElementById(id);
+        if (!el || !el.value.trim()) return [];
+        return el.value.split('\n').map(s => s.trim()).filter(Boolean);
+    }
+    return {
+        A01:       lines('payload_A01'),
+        A01_paths: lines('payload_A01_paths'),
+        A03_ssti:  lines('payload_A03_ssti'),
+        A03_cmdi:  lines('payload_A03_cmdi'),
+        A05:       lines('payload_A05'),
+        A07:       lines('payload_A07'),
+        A10:       lines('payload_A10'),
+    };
+}
+
+// Show/hide OWASP config card based on selected profile
+function updateOwaspCardVisibility() {
+    const profile = document.querySelector('input[name=profile]:checked')?.value;
+    const card = document.getElementById('owaspConfigCard');
+    if (card) card.style.display = (profile === 'owasp') ? '' : 'none';
+}
+
+// Listen to profile radio changes
+document.querySelectorAll('input[name=profile]').forEach(radio => {
+    radio.addEventListener('change', () => {
+        updateOwaspCardVisibility();
+        // Auto-enable exploitation when Full Auto Pentest profile selected
+        const profile = document.querySelector('input[name=profile]:checked')?.value;
+        const apCb    = document.getElementById('auto_pentest');
+        if (apCb && profile === 'autopentest') {
+            apCb.checked = true;
+            toggleAutoPentest(true);
+        }
+    });
+});
+updateOwaspCardVisibility();
+
+// ── Module mode (profile vs custom) ──────────────────────────
+let moduleMode = 'profile';
+
+function setModuleMode(mode) {
+    moduleMode = mode;
+    const section  = document.getElementById('modulesCustomSection');
+    const note     = document.getElementById('profileDefaultsNote');
+    const btnProf  = document.getElementById('btnUseProfile');
+    const btnCust  = document.getElementById('btnCustom');
+    if (mode === 'profile') {
+        section.style.display = 'none';
+        note.style.display    = '';
+        btnProf.className = 'btn-wb btn-wb-sm active-mode-btn';
+        btnCust.className = 'btn-wb btn-wb-outline btn-wb-sm';
+        // Uncheck all to signal "use profile"
+        document.querySelectorAll('.module-card input').forEach(i => {
+            i.checked = false;
+            i.closest('.module-card')?.classList.remove('selected');
+        });
+    } else {
+        section.style.display = '';
+        note.style.display    = 'none';
+        btnProf.className = 'btn-wb btn-wb-outline btn-wb-sm';
+        btnCust.className = 'btn-wb btn-wb-sm active-mode-btn';
+    }
+}
+
+function selectAllModules(checked) {
+    document.querySelectorAll('.module-card input').forEach(i => {
+        i.checked = checked;
+        i.closest('.module-card')?.classList.toggle('selected', checked);
+    });
+}
+
+// ── Load modules ─────────────────────────────────────────────
+fetch('/api/modules')
+    .then(r => r.json())
+    .then(data => {
+        if (!data.success) return;
+        const container = document.getElementById('modulesContainer');
+        document.getElementById('modulesLoading')?.remove();
+
+        // Group by category
+        const cats = {};
+        data.modules.forEach(m => {
+            const c = m.category || 'Other';
+            if (!cats[c]) cats[c] = [];
+            cats[c].push(m);
         });
 
-    // Form submission
-    document.getElementById('scanForm').addEventListener('submit', async (e) => {
-        e.preventDefault();
-
-        const formData = new FormData(e.target);
-        const selectedModules = Array.from(document.querySelectorAll('input[type="checkbox"]:checked'))
-            .map(cb => cb.value);
-
-        const scanData = {
-            target: formData.get('target'),
-            profile: formData.get('profile'),
-            modules: selectedModules,
-            cookie: formData.get('cookie'),
-            proxy: formData.get('proxy'),
-            rate_limit: formData.get('rate_limit'),
-            threads: formData.get('threads')
+        const catIcons = {
+            'Core': 'shield-fill-check',
+            'Recon': 'binoculars-fill',
+            'Vulns': 'bug-fill',
+            'Application': 'code-slash',
+            'Credentials': 'key-fill',
+            'OSINT': 'search-heart',
         };
 
-        try {
-            const response = await fetch('/api/scan/start', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify(scanData)
-            });
+        let html = '';
+        for (const [cat, mods] of Object.entries(cats)) {
+            const icon = catIcons[cat] || 'puzzle-fill';
+            html += `<div class="col-12 mt-2 mb-1">
+                <small style="font-weight:700;font-size:11px;color:var(--accent);text-transform:uppercase;letter-spacing:.05em;">
+                    <i class="bi bi-${icon}"></i> ${cat}
+                </small>
+            </div>`;
+            html += mods.map(m => `
+                <div class="col-sm-6 col-md-4">
+                    <label class="module-card d-flex" for="mod-${m.id}">
+                        <input type="checkbox" id="mod-${m.id}" value="${m.id}"
+                               onchange="this.closest('.module-card').classList.toggle('selected',this.checked)">
+                        <div>
+                            <div class="mod-name">${m.name}</div>
+                            <div class="mod-desc">${m.description}</div>
+                        </div>
+                    </label>
+                </div>`).join('');
+        }
+        container.innerHTML = html;
+    });
 
-            const result = await response.json();
+// ── Tab switching ────────────────────────────────────────────
+function switchTab(tab) {
+    document.querySelectorAll('.progress-tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.progress-tab-pane').forEach(p => p.classList.remove('active'));
+    document.getElementById('tab-' + tab).classList.add('active');
+    event.currentTarget.classList.add('active');
+}
 
-            if (result.success) {
-                currentScanId = result.scan_id;
-                showScanProgress(scanData);
-                connectWebSocket();
-            } else {
-                alert('Error: ' + result.error);
-            }
-        } catch (error) {
-            alert('Error starting scan: ' + error.message);
+// ── Form submit ──────────────────────────────────────────────
+// ── Bulk target mode ──────────────────────────────────────────
+let _targetMode   = 'single';
+let _bulkTargets  = [];
+
+function setTargetMode(mode) {
+    _targetMode = mode;
+    document.getElementById('singleTargetSection').style.display = mode === 'single' ? '' : 'none';
+    document.getElementById('bulkTargetSection').style.display   = mode === 'bulk'   ? '' : 'none';
+    document.getElementById('target').required = (mode === 'single');
+
+    document.getElementById('modeSingle').classList.toggle('active-mode-btn', mode === 'single');
+    document.getElementById('modeSingle').classList.toggle('btn-wb-outline',  mode !== 'single');
+    document.getElementById('modeBulk').classList.toggle('active-mode-btn',   mode === 'bulk');
+    document.getElementById('modeBulk').classList.toggle('btn-wb-outline',    mode !== 'bulk');
+}
+
+function handleBulkFile(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+        document.getElementById('bulkTargets').value = ev.target.result;
+        parseBulkTargets();
+    };
+    reader.readAsText(file);
+}
+
+function parseBulkTargets() {
+    const raw = document.getElementById('bulkTargets').value || '';
+    const seen = new Set();
+    const domainRe = /^((?:[a-zA-Z0-9](?:[a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,})$/;
+    const ipRe     = /^(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(?:\/\d{1,2})?)$/;
+
+    raw.split(/[\n,;]+/).forEach(line => {
+        let t = line.trim().split('#')[0].trim();
+        if (!t) return;
+        // strip protocol
+        t = t.replace(/^https?:\/\//i, '').split('/')[0].toLowerCase();
+        if (!t) return;
+        if ((domainRe.test(t) || ipRe.test(t)) && t !== 'localhost') {
+            seen.add(t);
         }
     });
 
-    function showScanProgress(scanData) {
-        document.getElementById('modalTarget').textContent = scanData.target;
-        document.getElementById('modalProfile').textContent = scanData.profile.toUpperCase();
-        document.getElementById('modalScanId').textContent = currentScanId;
+    _bulkTargets = [...seen];
+    const summary = document.getElementById('bulkTargetsSummary');
+    const preview = document.getElementById('bulkPreview');
+    const count   = document.getElementById('bulkCount');
 
-        const modal = new bootstrap.Modal(document.getElementById('scanProgressModal'));
-        modal.show();
+    if (_bulkTargets.length === 0) {
+        summary.style.display = 'none';
+        return;
     }
 
-    function connectWebSocket() {
-        socket = io();
+    count.textContent = _bulkTargets.length;
+    preview.innerHTML = _bulkTargets.slice(0, 30).map(t =>
+        `<span style="font-size:11px;padding:2px 8px;background:rgba(124,58,237,.1);
+                border:1px solid rgba(124,58,237,.2);border-radius:4px;color:var(--accent);
+                font-family:monospace;">${t}</span>`
+    ).join('') + (_bulkTargets.length > 30
+        ? `<span style="font-size:11px;color:var(--text-muted);padding:2px 6px;">+${_bulkTargets.length - 30} more</span>`
+        : '');
+    summary.style.display = '';
+}
 
-        socket.on('connect', () => {
-            console.log('WebSocket connected');
-            socket.emit('subscribe_scan', {scan_id: currentScanId});
-        });
+function clearBulkTargets() {
+    _bulkTargets = [];
+    document.getElementById('bulkTargets').value = '';
+    document.getElementById('bulkTargetsSummary').style.display = 'none';
+    document.getElementById('bulkFileInput').value = '';
+}
 
-        socket.on('scan_log', (data) => {
-            if (data.scan_id === currentScanId) {
-                addLogEntry(data.level, data.message);
+async function runBulkScans(profile, modules, extraPayload) {
+    if (!_bulkTargets.length) { alert('No targets parsed.'); return; }
+
+    const progressArea = document.getElementById('bulkProgressArea');
+    const doneEl   = document.getElementById('bulkDoneCount');
+    const totalEl  = document.getElementById('bulkTotalCount');
+    const pctEl    = document.getElementById('bulkProgressPct');
+    const barEl    = document.getElementById('bulkProgressBar');
+    const logEl    = document.getElementById('bulkStatusLog');
+
+    progressArea.style.display = '';
+    totalEl.textContent = _bulkTargets.length;
+    doneEl.textContent  = 0;
+    pctEl.textContent   = '0%';
+    barEl.style.width   = '0%';
+    logEl.innerHTML     = '';
+
+    let done = 0;
+    const errors = [];
+
+    // Run sequentially to avoid hammering the server
+    for (const target of _bulkTargets) {
+        logEl.innerHTML += `<div>▶ Scanning <strong>${target}</strong>…</div>`;
+        logEl.scrollTop = logEl.scrollHeight;
+        try {
+            const payload = { ...extraPayload, target, profile, modules };
+            const res  = await fetch('/api/scan/start', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            });
+            const data = await res.json();
+            if (data.success) {
+                logEl.innerHTML += `<div style="color:#16a34a;">  ✓ Started — ID: ${data.scan_id}</div>`;
+            } else {
+                logEl.innerHTML += `<div style="color:#ef4444;">  ✗ ${data.error || 'Error'}</div>`;
+                errors.push(target);
             }
-        });
+        } catch(err) {
+            logEl.innerHTML += `<div style="color:#ef4444;">  ✗ ${err.message}</div>`;
+            errors.push(target);
+        }
 
-        socket.on('scan_finding', (data) => {
-            if (data.scan_id === currentScanId) {
-                addFinding(data);
-            }
-        });
+        done++;
+        const pct = Math.round(done / _bulkTargets.length * 100);
+        doneEl.textContent = done;
+        pctEl.textContent  = pct + '%';
+        barEl.style.width  = pct + '%';
+        logEl.scrollTop    = logEl.scrollHeight;
 
-        socket.on('scan_completed', (data) => {
-            if (data.scan_id === currentScanId) {
-                addLogEntry('success', 'Scan completed! Total findings: ' + data.findings_count);
-            }
-        });
-
-        socket.on('scan_failed', (data) => {
-            if (data.scan_id === currentScanId) {
-                addLogEntry('error', 'Scan failed: ' + (data.error || 'Unknown error'));
-            }
-        });
+        // Small delay between launches to avoid race conditions
+        await new Promise(r => setTimeout(r, 400));
     }
 
-    function addLogEntry(level, message) {
-        const logContainer = document.getElementById('liveLog');
-        const entry = document.createElement('div');
-        entry.className = `log-entry log-${level}`;
-        entry.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
-        logContainer.appendChild(entry);
-        logContainer.scrollTop = logContainer.scrollHeight;
+    const msg = errors.length
+        ? `Bulk scan complete. ${done - errors.length}/${done} started successfully. ${errors.length} failed.`
+        : `All ${done} scans launched successfully! Check Dashboard for live progress.`;
+
+    logEl.innerHTML += `<div style="margin-top:6px;font-weight:600;color:var(--accent);">✔ ${msg}</div>`;
+    logEl.scrollTop = logEl.scrollHeight;
+}
+
+document.getElementById('scanForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+
+    // Only send modules list if user explicitly chose custom mode
+    const selectedModules = (moduleMode === 'custom')
+        ? Array.from(document.querySelectorAll('.module-card input:checked')).map(c => c.value)
+        : [];  // empty = use profile defaults in backend
+
+    if (moduleMode === 'custom' && selectedModules.length === 0) {
+        alert('Please select at least one module, or switch back to "Use Profile Defaults".');
+        return;
     }
 
-    function addFinding(finding) {
-        const findingsList = document.getElementById('findingsList');
-        const countBadge = document.getElementById('findingsCount');
-        const currentCount = parseInt(countBadge.textContent) + 1;
-        countBadge.textContent = currentCount;
-
-        const severityColors = {
-            critical: 'danger',
-            high: 'warning',
-            medium: 'info',
-            low: 'secondary',
-            info: 'light'
+    // ── Bulk mode branch ──────────────────────────────────────────
+    if (_targetMode === 'bulk') {
+        if (!_bulkTargets.length) {
+            alert('No targets parsed. Paste targets or upload a .txt file, then click Parse.');
+            return;
+        }
+        const extraPayload = {
+            cookie:           fd.get('cookie')        || null,
+            proxy:            fd.get('proxy')         || null,
+            rate_limit:       fd.get('rate_limit'),
+            threads:          fd.get('threads'),
+            idor_mode:        fd.get('idor_mode')     || 'passive',
+            idor_cookie_a:    fd.get('idor_cookie_a') || '',
+            idor_cookie_b:    fd.get('idor_cookie_b') || '',
+            idor_header_a:    fd.get('idor_header_a') || '',
+            idor_header_b:    fd.get('idor_header_b') || '',
+            owasp_categories: (fd.get('profile') === 'owasp') ? getSelectedOwaspCategories() : [],
+            owasp_payloads:   getOwaspPayloads(),
+            auto_pentest:     document.getElementById('auto_pentest')?.checked || false,
         };
-
-        const findingDiv = document.createElement('div');
-        findingDiv.className = `alert alert-${severityColors[finding.severity]} alert-dismissible fade show`;
-        findingDiv.innerHTML = `
-            <strong><span class="badge bg-${severityColors[finding.severity]}">${finding.severity.toUpperCase()}</span> ${finding.title}</strong>
-            <br><small>${finding.description}</small>
-            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-        `;
-        findingsList.insertBefore(findingDiv, findingsList.firstChild);
+        await runBulkScans(fd.get('profile'), selectedModules, extraPayload);
+        return;
     }
 
-    function goToDashboard() {
-        window.location.href = '/';
+    const payload = {
+        target:            fd.get('target'),
+        profile:           fd.get('profile'),
+        modules:           selectedModules,
+        cookie:            fd.get('cookie')        || null,
+        proxy:             fd.get('proxy')         || null,
+        rate_limit:        fd.get('rate_limit'),
+        threads:           fd.get('threads'),
+        // IDOR auth config
+        idor_mode:         fd.get('idor_mode')     || 'passive',
+        idor_cookie_a:     fd.get('idor_cookie_a') || '',
+        idor_cookie_b:     fd.get('idor_cookie_b') || '',
+        idor_header_a:     fd.get('idor_header_a') || '',
+        idor_header_b:     fd.get('idor_header_b') || '',
+        // OWASP category selection (only sent when profile=owasp)
+        owasp_categories:  (fd.get('profile') === 'owasp') ? getSelectedOwaspCategories() : [],
+        // Custom payloads per category (always sent — non-owasp modules ignore them)
+        owasp_payloads:    getOwaspPayloads(),
+        // Auto pentest: Phase 3 exploitation engine
+        auto_pentest:      document.getElementById('auto_pentest')?.checked || false,
+    };
+
+    try {
+        const res  = await fetch('/api/scan/start', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+
+        if (data.success) {
+            currentScanId = data.scan_id;
+            openProgressModal(payload.target, payload.profile, data.scan_id);
+            subscribeToScan(data.scan_id);
+        } else {
+            alert('Error: ' + data.error);
+        }
+    } catch (err) {
+        alert('Error starting scan: ' + err.message);
     }
+});
+
+// ── Open progress modal ───────────────────────────────────────
+function openProgressModal(target, profile, scanId) {
+    document.getElementById('modalTarget').textContent  = target;
+    document.getElementById('modalProfile').textContent = profile.toUpperCase();
+    document.getElementById('modalScanId').textContent  = scanId;
+    document.getElementById('modalLog').innerHTML = '<div class="log-line"><span class="log-info">Connecting to scan engine...</span></div>';
+    document.getElementById('modalFindings').innerHTML = `
+        <div class="text-center py-5" id="modalFindingsEmpty">
+            <i class="bi bi-radar" style="font-size:36px;color:rgba(255,255,255,.15);"></i>
+            <p style="color:rgba(255,255,255,.3);margin-top:12px;font-size:13px;">No findings yet — scan in progress...</p>
+        </div>`;
+    document.getElementById('modalFcCount').textContent = '0';
+    document.getElementById('tabFcBadge').textContent   = '0';
+    document.getElementById('modalStatusBadge').className = 'sev-badge status-running';
+    document.getElementById('modalStatusBadge').innerHTML = '<i class="bi bi-hourglass-split"></i> Running';
+    document.getElementById('modalReportBtn').style.display = 'none';
+    new bootstrap.Modal(document.getElementById('scanProgressModal')).show();
+}
+
+// ── WebSocket subscription + polling fallback ─────────────────
+function subscribeToScan(scanId) {
+    const socket = window._wbSocket;
+    let pollTimer = null;
+    let seenLogs = 0;
+    let seenFindings = 0;
+    let scanDone = false;
+
+    // ── Polling fallback: every 3 s sync log + findings from REST API ──
+    function startPolling() {
+        pollTimer = setInterval(async () => {
+            if (scanDone) { clearInterval(pollTimer); return; }
+            try {
+                // Sync log lines
+                const logRes = await fetch(`/api/scan/${scanId}/log`);
+                const logData = await logRes.json();
+                if (logData.success && logData.log) {
+                    const newLines = logData.log.slice(seenLogs);
+                    newLines.forEach(l => addModalLog(l.level, l.message, l.time));
+                    seenLogs = logData.log.length;
+                }
+                // Sync findings
+                const fcRes = await fetch(`/api/scan/${scanId}/findings`);
+                const fcData = await fcRes.json();
+                if (fcData.success && fcData.findings) {
+                    const newFindings = fcData.findings.slice(seenFindings);
+                    newFindings.forEach(f => addModalFinding(f));
+                    if (newFindings.length > 0) {
+                        const total = fcData.count || fcData.findings.length;
+                        document.getElementById('modalFcCount').textContent = total;
+                        document.getElementById('tabFcBadge').textContent   = total;
+                    }
+                    seenFindings = fcData.findings.length;
+                }
+                // Check if scan ended (status field)
+                const scanRes = await fetch(`/api/scan/${scanId}`);
+                const scanData = await scanRes.json();
+                if (scanData.success && scanData.scan) {
+                    const thisScan = scanData.scan;
+                    if (thisScan.status === 'completed' || thisScan.status === 'failed') {
+                        scanDone = true;
+                        clearInterval(pollTimer);
+                        if (thisScan.status === 'completed') {
+                            onScanCompleted(thisScan);
+                        } else {
+                            onScanFailed(thisScan);
+                        }
+                    }
+                }
+            } catch (e) { /* network hiccup — try again next tick */ }
+        }, 3000);
+    }
+
+    // ── Helpers to handle completion/failure (shared by WS + poll) ───
+    function onScanCompleted(data) {
+        scanDone = true;
+        if (pollTimer) clearInterval(pollTimer);
+        addModalLog('success', 'Scan completed! ' + (data.findings_count || seenFindings) + ' finding(s) found.', '');
+        const sp = document.getElementById('modalSpinner');
+        if (sp) { sp.style.border='none'; sp.style.animation='none'; sp.innerHTML='<i class="bi bi-check-circle-fill" style="color:#22c55e;font-size:16px;"></i>'; }
+        const pb = document.querySelector('#modalProgressBar .wb-progress-bar');
+        if (pb) { pb.style.animation='none'; pb.style.width='100%'; pb.style.background='#22c55e'; }
+        document.getElementById('modalStatusBadge').className = 'sev-badge status-completed';
+        document.getElementById('modalStatusBadge').innerHTML = '<i class="bi bi-check-circle-fill"></i> Completed';
+        if (data.report_dir) {
+            const reportName = data.report_dir.split('/').pop();
+            const btn = document.getElementById('modalReportBtn');
+            btn.href = '/reports/' + reportName;
+            btn.style.display = '';
+        }
+        if (data.pentest_report || data.exploited_count !== undefined) {
+            const reportName = data.report_dir ? data.report_dir.split('/').pop() : '';
+            const ptBtn = document.getElementById('modalPentestReportBtn');
+            if (reportName && ptBtn) {
+                ptBtn.href = '/reports/' + reportName + '/pentest';
+                ptBtn.style.display = '';
+            }
+            if (data.exploited_count !== undefined) {
+                addModalLog('success', `⚡ Auto Exploitation: ${data.exploited_count} finding(s) exploited`, '');
+            }
+        }
+    }
+
+    function onScanFailed(data) {
+        scanDone = true;
+        if (pollTimer) clearInterval(pollTimer);
+        addModalLog('error', 'Scan failed: ' + (data.error || 'Unknown error'), '');
+        const sp = document.getElementById('modalSpinner');
+        if (sp) { sp.style.border='none'; sp.style.animation='none'; sp.innerHTML='<i class="bi bi-x-circle-fill" style="color:#ef4444;font-size:16px;"></i>'; }
+        document.getElementById('modalStatusBadge').className = 'sev-badge status-failed';
+        document.getElementById('modalStatusBadge').innerHTML = '<i class="bi bi-x-circle-fill"></i> Failed';
+    }
+
+    // ── WebSocket listeners (primary, fast path) ──────────────────
+    socket.on('scan_log', (data) => {
+        if (data.scan_id !== scanId) return;
+        addModalLog(data.level, data.message, data.time);
+        seenLogs++;  // keep poll counter in sync
+    });
+
+    socket.on('scan_finding', (data) => {
+        if (data.scan_id !== scanId) return;
+        addModalFinding(data);
+        seenFindings++;
+        const n = parseInt(document.getElementById('modalFcCount').textContent || '0') + 1;
+        document.getElementById('modalFcCount').textContent = n;
+        document.getElementById('tabFcBadge').textContent   = n;
+    });
+
+    socket.on('scan_completed', (data) => {
+        if (data.scan_id !== scanId) return;
+        onScanCompleted(data);
+    });
+
+    socket.on('scan_failed', (data) => {
+        if (data.scan_id !== scanId) return;
+        onScanFailed(data);
+    });
+
+    // Start polling immediately as a safety net
+    startPolling();
+}
+
+// ── Add log line to modal ─────────────────────────────────────
+function addModalLog(level, message, time) {
+    const el = document.getElementById('modalLog');
+    if (!el) return;
+    const line = document.createElement('div');
+    line.className = 'log-line';
+    line.innerHTML = `<span class="log-time">${time || ''}</span><span class="log-${level}">${escHtml(message)}</span>`;
+    el.appendChild(line);
+    el.scrollTop = el.scrollHeight;
+    while (el.children.length > 300) el.removeChild(el.firstChild);
+}
+
+// ── Add finding to modal ──────────────────────────────────────
+function addModalFinding(f) {
+    const container = document.getElementById('modalFindings');
+    const empty = document.getElementById('modalFindingsEmpty');
+    if (empty) empty.remove();
+
+    const icons = { critical:'exclamation-octagon-fill', high:'exclamation-triangle-fill', medium:'exclamation-circle-fill', low:'info-circle-fill', info:'info-circle' };
+    const icon = icons[f.severity] || 'question-circle';
+    const desc = (f.description || '').substring(0, 160);
+
+    const item = document.createElement('div');
+    item.className = 'finding-item ' + f.severity;
+    item.style.cssText = 'background:#13131f;border-color:rgba(255,255,255,.08);margin-bottom:8px;';
+    item.innerHTML = `
+        <i class="finding-icon bi bi-${icon}"></i>
+        <div>
+            <div class="finding-title" style="color:#e8e8f0;">${escHtml(f.title)}</div>
+            <div class="finding-desc" style="color:rgba(255,255,255,.4);">${escHtml(desc)}${f.description && f.description.length > 160 ? '...' : ''}</div>
+        </div>`;
+    container.insertBefore(item, container.firstChild);
+}
+
+function escHtml(str) {
+    return String(str || '')
+        .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ── Running scan banner on page load ─────────────────────────
+let _activeBannerScanId = null;
+
+(async function checkActiveScan() {
+    try {
+        const res  = await fetch('/api/scans');
+        const data = await res.json();
+        if (!data.success) return;
+        const running = (data.active_scans || []).find(s => s.status === 'running');
+        if (!running) return;
+        _activeBannerScanId = running.id;
+        const banner = document.getElementById('activeScanBanner');
+        const info   = document.getElementById('activeScanInfo');
+        if (banner) banner.style.display = 'flex';
+        if (info)   info.textContent = running.target + '  |  Profile: ' + (running.profile || '').toUpperCase() + '  |  ' + (running.findings_count || 0) + ' findings so far';
+    } catch(e) {}
+})();
+
+function resumeActiveScan() {
+    if (!_activeBannerScanId) return;
+    // Re-open the modal with current scan state
+    fetch('/api/scan/' + _activeBannerScanId)
+        .then(r => r.json())
+        .then(d => {
+            if (!d.success) return;
+            const s = d.scan;
+            currentScanId = s.id;
+            openProgressModal(s.target, s.profile || 'custom', s.id);
+            // Restore existing logs
+            fetch('/api/scan/' + s.id + '/log').then(r=>r.json()).then(ld=>{
+                if (ld.success && ld.log) ld.log.forEach(l => addModalLog(l.level, l.message, l.time));
+            });
+            // Restore existing findings
+            fetch('/api/scan/' + s.id + '/findings').then(r=>r.json()).then(fd=>{
+                if (fd.success && fd.findings) {
+                    fd.findings.forEach(f => addModalFinding(f));
+                    document.getElementById('modalFcCount').textContent = fd.count || fd.findings.length;
+                    document.getElementById('tabFcBadge').textContent   = fd.count || fd.findings.length;
+                }
+            });
+            subscribeToScan(s.id);
+        });
+}
+
+function stopActiveScan() {
+    if (!_activeBannerScanId) return;
+    const btn = document.getElementById('stopScanBannerBtn');
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Stopping...'; }
+    fetch('/api/scan/' + _activeBannerScanId + '/stop', {method:'POST'})
+        .then(r => r.json())
+        .then(() => {
+            const banner = document.getElementById('activeScanBanner');
+            if (banner) banner.style.display = 'none';
+        });
+}
 </script>
 {% endblock %}

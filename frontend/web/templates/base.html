@@ -3,172 +3,708 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}WebBox Dashboard{% endblock %}</title>
+    <title>{% block title %}WebBox{% endblock %}</title>
 
     <!-- Bootstrap 5 -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <!-- Bootstrap Icons -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css" rel="stylesheet">
-    <!-- Custom CSS -->
+
     <style>
         :root {
-            --primary-gradient: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            --accent:        #7c3aed;
+            --accent-light:  #a78bfa;
+            --accent-glow:   rgba(124, 58, 237, 0.35);
+            --sidebar-bg:    #0d0d1a;
+            --sidebar-hover: #1a1a30;
+            --sidebar-width: 230px;
+            --topbar-h:      58px;
+            --topbar-bg:     #12122a;
+            --content-bg:    #f0f2f8;
+            --card-bg:       #ffffff;
+            --text-main:     #1e1e3a;
+            --text-muted:    #6b7280;
+            --border-color:  #e5e7eb;
+
+            --sev-critical: #ef4444;
+            --sev-high:     #f97316;
+            --sev-medium:   #eab308;
+            --sev-low:      #3b82f6;
+            --sev-info:     #6b7280;
         }
+
+        * { box-sizing: border-box; }
 
         body {
-            background-color: #f8f9fa;
+            margin: 0;
+            padding: 0;
+            background: var(--content-bg);
+            color: var(--text-main);
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
         }
 
-        .navbar {
-            background: var(--primary-gradient);
-            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        /* ── SIDEBAR ─────────────────────────────────────────── */
+        .wb-sidebar {
+            position: fixed;
+            top: 0; left: 0;
+            width: var(--sidebar-width);
+            height: 100vh;
+            background: var(--sidebar-bg);
+            display: flex;
+            flex-direction: column;
+            z-index: 1000;
+            border-right: 1px solid rgba(124,58,237,.2);
         }
 
-        .sidebar {
-            min-height: calc(100vh - 56px);
-            background: white;
-            box-shadow: 2px 0 4px rgba(0,0,0,0.1);
+        .wb-sidebar-brand {
+            height: var(--topbar-h);
+            display: flex;
+            align-items: center;
+            padding: 0 20px;
+            border-bottom: 1px solid rgba(255,255,255,.06);
+            text-decoration: none;
+            gap: 10px;
         }
 
-        .sidebar .nav-link {
-            color: #333;
-            padding: 12px 20px;
-            border-left: 3px solid transparent;
-            transition: all 0.3s;
-        }
-
-        .sidebar .nav-link:hover,
-        .sidebar .nav-link.active {
-            background-color: #f8f9fa;
-            border-left-color: #667eea;
-            color: #667eea;
-        }
-
-        .card {
-            border: none;
-            border-radius: 10px;
-            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-            transition: transform 0.3s;
-        }
-
-        .card:hover {
-            transform: translateY(-5px);
-            box-shadow: 0 4px 8px rgba(0,0,0,0.15);
-        }
-
-        .stat-card {
-            text-align: center;
-            padding: 30px;
-        }
-
-        .stat-number {
-            font-size: 2.5rem;
-            font-weight: bold;
-            margin-bottom: 10px;
-        }
-
-        .badge-critical { background-color: #dc3545; }
-        .badge-high { background-color: #fd7e14; }
-        .badge-medium { background-color: #ffc107; color: #000; }
-        .badge-low { background-color: #17a2b8; }
-        .badge-info { background-color: #6c757d; }
-
-        .btn-gradient {
-            background: var(--primary-gradient);
-            border: none;
-            color: white;
-        }
-
-        .btn-gradient:hover {
-            opacity: 0.9;
-            color: white;
-        }
-
-        .log-container {
-            background: #1e1e1e;
-            color: #d4d4d4;
-            padding: 20px;
+        .wb-sidebar-brand .brand-icon {
+            width: 34px; height: 34px;
+            background: var(--accent);
             border-radius: 8px;
-            font-family: 'Courier New', monospace;
-            max-height: 400px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 18px; color: #fff;
+            box-shadow: 0 0 12px var(--accent-glow);
+            flex-shrink: 0;
+        }
+
+        .wb-sidebar-brand .brand-name {
+            font-size: 18px;
+            font-weight: 700;
+            color: #ffffff;
+            letter-spacing: .5px;
+        }
+
+        .wb-sidebar-brand .brand-name span {
+            color: var(--accent-light);
+        }
+
+        .wb-nav {
+            flex: 1;
+            padding: 14px 0;
             overflow-y: auto;
         }
 
-        .log-entry {
-            margin-bottom: 5px;
+        .wb-nav-section {
+            padding: 6px 16px 4px;
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: 1.2px;
+            color: rgba(255,255,255,.3);
+            margin-top: 8px;
         }
 
-        .log-info { color: #4ec9b0; }
-        .log-warning { color: #dcdcaa; }
-        .log-error { color: #f48771; }
-        .log-success { color: #608b4e; }
+        .wb-nav a {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 10px 20px;
+            color: rgba(255,255,255,.65);
+            text-decoration: none;
+            font-size: 14px;
+            font-weight: 500;
+            border-left: 3px solid transparent;
+            transition: all .2s ease;
+            border-radius: 0 8px 8px 0;
+            margin: 1px 8px 1px 0;
+        }
+
+        .wb-nav a i {
+            font-size: 16px;
+            width: 20px;
+            text-align: center;
+        }
+
+        .wb-nav a:hover {
+            background: var(--sidebar-hover);
+            color: #fff;
+            border-left-color: var(--accent-light);
+        }
+
+        .wb-nav a.active {
+            background: linear-gradient(90deg, rgba(124,58,237,.25) 0%, transparent 100%);
+            color: #fff;
+            border-left-color: var(--accent);
+        }
+
+        .wb-nav a.active i { color: var(--accent-light); }
+
+        .wb-sidebar-footer {
+            padding: 16px 20px;
+            border-top: 1px solid rgba(255,255,255,.06);
+        }
+
+        .wb-sidebar-footer .version-badge {
+            background: rgba(124,58,237,.2);
+            color: var(--accent-light);
+            font-size: 11px;
+            padding: 3px 8px;
+            border-radius: 20px;
+            font-weight: 600;
+        }
+
+        /* ── TOP BAR ─────────────────────────────────────────── */
+        .wb-topbar {
+            position: fixed;
+            top: 0;
+            left: var(--sidebar-width);
+            right: 0;
+            height: var(--topbar-h);
+            background: var(--topbar-bg);
+            display: flex;
+            align-items: center;
+            padding: 0 24px;
+            z-index: 900;
+            border-bottom: 1px solid rgba(124,58,237,.2);
+            gap: 16px;
+        }
+
+        .wb-topbar-title {
+            color: #fff;
+            font-size: 15px;
+            font-weight: 600;
+            flex: 1;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .wb-topbar-title i { color: var(--accent-light); }
+
+        .wb-connection-dot {
+            width: 8px; height: 8px;
+            border-radius: 50%;
+            background: #22c55e;
+            box-shadow: 0 0 6px #22c55e;
+            flex-shrink: 0;
+            animation: pulse-dot 2s infinite;
+        }
+
+        .wb-connection-dot.disconnected {
+            background: #ef4444;
+            box-shadow: 0 0 6px #ef4444;
+            animation: none;
+        }
+
+        @keyframes pulse-dot {
+            0%,100% { opacity: 1; }
+            50%      { opacity: .4; }
+        }
+
+        .wb-topbar .btn-new-scan {
+            background: linear-gradient(135deg, var(--accent) 0%, #5b21b6 100%);
+            color: #fff;
+            border: none;
+            padding: 7px 16px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 600;
+            text-decoration: none;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            transition: opacity .2s;
+            white-space: nowrap;
+        }
+
+        .wb-topbar .btn-new-scan:hover { opacity: .88; color: #fff; }
+
+        /* ── MAIN CONTENT ────────────────────────────────────── */
+        .wb-main {
+            margin-left: var(--sidebar-width);
+            padding-top: var(--topbar-h);
+            min-height: 100vh;
+        }
+
+        .wb-content {
+            padding: 28px 28px 40px;
+        }
+
+        /* ── CARDS ───────────────────────────────────────────── */
+        .wb-card {
+            background: var(--card-bg);
+            border-radius: 14px;
+            border: 1px solid var(--border-color);
+            box-shadow: 0 1px 4px rgba(0,0,0,.06);
+            overflow: hidden;
+        }
+
+        .wb-card-header {
+            padding: 14px 20px;
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .wb-card-header h5 {
+            margin: 0;
+            font-size: 14px;
+            font-weight: 700;
+            color: var(--text-main);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .wb-card-header h5 i { color: var(--accent); }
+
+        .wb-card-body { padding: 20px; }
+
+        /* ── STAT CARDS ──────────────────────────────────────── */
+        .wb-stat {
+            background: var(--card-bg);
+            border-radius: 14px;
+            border: 1px solid var(--border-color);
+            padding: 20px 24px;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            box-shadow: 0 1px 4px rgba(0,0,0,.06);
+            transition: transform .2s, box-shadow .2s;
+        }
+
+        .wb-stat:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 16px rgba(0,0,0,.1);
+        }
+
+        .wb-stat-icon {
+            width: 50px; height: 50px;
+            border-radius: 12px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 22px;
+            flex-shrink: 0;
+        }
+
+        .wb-stat-icon.purple { background: rgba(124,58,237,.12); color: var(--accent); }
+        .wb-stat-icon.red    { background: rgba(239,68,68,.12);  color: var(--sev-critical); }
+        .wb-stat-icon.orange { background: rgba(249,115,22,.12); color: var(--sev-high); }
+        .wb-stat-icon.blue   { background: rgba(59,130,246,.12); color: var(--sev-low); }
+        .wb-stat-icon.green  { background: rgba(34,197,94,.12);  color: #22c55e; }
+
+        .wb-stat-body { flex: 1; min-width: 0; }
+        .wb-stat-number { font-size: 26px; font-weight: 800; line-height: 1.1; }
+        .wb-stat-label  { font-size: 12px; color: var(--text-muted); margin-top: 2px; font-weight: 500; }
+
+        /* ── SEVERITY BADGES ─────────────────────────────────── */
+        .sev-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 2px 8px;
+            border-radius: 20px;
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: .4px;
+        }
+
+        .sev-critical { background: rgba(239,68,68,.15);  color: var(--sev-critical); }
+        .sev-high     { background: rgba(249,115,22,.15); color: var(--sev-high); }
+        .sev-medium   { background: rgba(234,179,8,.15);  color: #ca8a04; }
+        .sev-low      { background: rgba(59,130,246,.15); color: var(--sev-low); }
+        .sev-info     { background: rgba(107,114,128,.15);color: var(--sev-info); }
+
+        /* ── STATUS BADGES ───────────────────────────────────── */
+        .status-running   { background: rgba(234,179,8,.15);  color: #ca8a04; }
+        .status-completed { background: rgba(34,197,94,.15);  color: #16a34a; }
+        .status-failed    { background: rgba(239,68,68,.15);  color: var(--sev-critical); }
+
+        /* ── LOG TERMINAL ────────────────────────────────────── */
+        .log-terminal {
+            background: #0d0d1a;
+            color: #c9d1d9;
+            padding: 14px 16px;
+            border-radius: 8px;
+            font-family: 'Cascadia Code', 'Fira Code', 'Courier New', monospace;
+            font-size: 12px;
+            line-height: 1.6;
+            max-height: 320px;
+            overflow-y: auto;
+        }
+
+        .log-terminal::-webkit-scrollbar { width: 4px; }
+        .log-terminal::-webkit-scrollbar-track { background: transparent; }
+        .log-terminal::-webkit-scrollbar-thumb { background: #333; border-radius: 2px; }
+
+        .log-line { margin-bottom: 2px; word-break: break-all; }
+        .log-time { color: #555; margin-right: 6px; }
+        .log-info    { color: #58a6ff; }
+        .log-warning { color: #e3b341; }
+        .log-error   { color: #f85149; }
+        .log-success { color: #3fb950; }
+
+        /* ── FINDINGS LIST ───────────────────────────────────── */
+        .finding-item {
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            padding: 10px 14px;
+            border-radius: 8px;
+            border: 1px solid var(--border-color);
+            margin-bottom: 8px;
+            background: #fafafa;
+            font-size: 13px;
+            transition: background .15s;
+        }
+
+        .finding-item:hover { background: #f3f4f6; }
+
+        .finding-item .finding-icon {
+            font-size: 16px;
+            flex-shrink: 0;
+            margin-top: 1px;
+        }
+
+        .finding-item.critical .finding-icon { color: var(--sev-critical); }
+        .finding-item.high     .finding-icon { color: var(--sev-high); }
+        .finding-item.medium   .finding-icon { color: #ca8a04; }
+        .finding-item.low      .finding-icon { color: var(--sev-low); }
+        .finding-item.info     .finding-icon { color: var(--sev-info); }
+
+        .finding-title { font-weight: 600; color: var(--text-main); line-height: 1.3; }
+        .finding-desc  { color: var(--text-muted); font-size: 12px; margin-top: 2px; }
+
+        /* ── TABLES ──────────────────────────────────────────── */
+        .wb-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+
+        .wb-table th {
+            padding: 10px 14px;
+            background: #f8f9fc;
+            color: var(--text-muted);
+            font-weight: 600;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: .6px;
+            border-bottom: 2px solid var(--border-color);
+            text-align: left;
+            white-space: nowrap;
+        }
+
+        .wb-table td {
+            padding: 11px 14px;
+            border-bottom: 1px solid var(--border-color);
+            vertical-align: middle;
+        }
+
+        .wb-table tr:last-child td { border-bottom: none; }
+        .wb-table tr:hover td { background: #f8f9fc; }
+
+        /* ── LIVE SCAN CARD ──────────────────────────────────── */
+        .live-scan-card {
+            border: 1px solid rgba(124,58,237,.25);
+            border-radius: 14px;
+            overflow: hidden;
+            margin-bottom: 16px;
+            background: #fff;
+            box-shadow: 0 0 0 1px rgba(124,58,237,.08), 0 4px 20px rgba(124,58,237,.08);
+        }
+
+        .live-scan-header {
+            background: linear-gradient(90deg, #0d0d1a 0%, #1a1a30 100%);
+            padding: 12px 18px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .live-scan-header .target { color: #fff; font-weight: 700; font-size: 14px; flex: 1; min-width: 150px; }
+        .live-scan-header .target small { color: rgba(255,255,255,.5); font-size: 11px; display: block; }
+
+        .scan-spinner {
+            width: 14px; height: 14px;
+            border: 2px solid rgba(124,58,237,.3);
+            border-top-color: var(--accent-light);
+            border-radius: 50%;
+            animation: spin .7s linear infinite;
+            flex-shrink: 0;
+        }
+
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .pulse-ring {
+            display: inline-block;
+            width: 10px; height: 10px;
+            border-radius: 50%;
+            background: #22c55e;
+            box-shadow: 0 0 0 0 rgba(34,197,94,.6);
+            animation: pulse-ring 1.5s infinite;
+        }
+
+        @keyframes pulse-ring {
+            0%   { box-shadow: 0 0 0 0 rgba(34,197,94,.6); }
+            70%  { box-shadow: 0 0 0 8px rgba(34,197,94,0); }
+            100% { box-shadow: 0 0 0 0 rgba(34,197,94,0); }
+        }
+
+        /* ── BUTTONS ─────────────────────────────────────────── */
+        .btn-wb {
+            background: linear-gradient(135deg, var(--accent) 0%, #5b21b6 100%);
+            color: #fff;
+            border: none;
+            padding: 8px 18px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            transition: opacity .2s, transform .15s;
+        }
+
+        .btn-wb:hover { opacity: .88; color: #fff; transform: translateY(-1px); }
+        .btn-wb:active { transform: translateY(0); }
+
+        .btn-wb-sm {
+            padding: 5px 12px;
+            font-size: 12px;
+            border-radius: 6px;
+        }
+
+        .btn-wb-outline {
+            background: transparent;
+            border: 1px solid var(--accent);
+            color: var(--accent);
+        }
+
+        .btn-wb-outline:hover { background: rgba(124,58,237,.08); color: var(--accent); }
+
+        /* ── EMPTY STATE ─────────────────────────────────────── */
+        .empty-state {
+            text-align: center;
+            padding: 60px 20px;
+            color: var(--text-muted);
+        }
+
+        .empty-state i { font-size: 48px; opacity: .3; }
+        .empty-state p { margin-top: 16px; font-size: 14px; }
+
+        /* ── ALERTS ──────────────────────────────────────────── */
+        .wb-alert {
+            padding: 12px 16px;
+            border-radius: 8px;
+            font-size: 13px;
+            margin-bottom: 12px;
+            border: 1px solid transparent;
+        }
+
+        .wb-alert-success { background: rgba(34,197,94,.1);  border-color: rgba(34,197,94,.25); color: #166534; }
+        .wb-alert-warning { background: rgba(234,179,8,.1);  border-color: rgba(234,179,8,.25); color: #854d0e; }
+        .wb-alert-danger  { background: rgba(239,68,68,.1);  border-color: rgba(239,68,68,.25); color: #991b1b; }
+        .wb-alert-info    { background: rgba(59,130,246,.1); border-color: rgba(59,130,246,.25);color: #1d4ed8; }
+
+        /* ── PAGE HEADER ─────────────────────────────────────── */
+        .wb-page-header {
+            margin-bottom: 24px;
+        }
+
+        .wb-page-header h1 {
+            font-size: 22px;
+            font-weight: 800;
+            color: var(--text-main);
+            margin: 0;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .wb-page-header h1 i { color: var(--accent); }
+        .wb-page-header p { color: var(--text-muted); font-size: 13px; margin: 4px 0 0; }
+
+        /* ── SCAN PROGRESS BAR ───────────────────────────────── */
+        .wb-progress {
+            height: 6px;
+            background: #e5e7eb;
+            border-radius: 3px;
+            overflow: hidden;
+        }
+
+        .wb-progress-bar {
+            height: 100%;
+            background: linear-gradient(90deg, var(--accent), var(--accent-light));
+            border-radius: 3px;
+            background-size: 200% 100%;
+            animation: shimmer 1.5s infinite;
+        }
+
+        @keyframes shimmer {
+            0%   { background-position: 200% 0; }
+            100% { background-position: -200% 0; }
+        }
+
+        /* ── RESPONSIVE ──────────────────────────────────────── */
+        @media (max-width: 768px) {
+            :root { --sidebar-width: 0px; }
+            .wb-sidebar { display: none; }
+            .wb-topbar  { left: 0; }
+        }
+
+        /* ── FLASH MESSAGES ──────────────────────────────────── */
+        .flash-container { margin-bottom: 20px; }
     </style>
 
     {% block extra_css %}{% endblock %}
 </head>
 <body>
-    <!-- Navbar -->
-    <nav class="navbar navbar-expand-lg navbar-dark">
-        <div class="container-fluid">
-            <a class="navbar-brand" href="/">
-                <i class="bi bi-shield-lock"></i> WebBox
-            </a>
-            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
-                <span class="navbar-toggler-icon"></span>
-            </button>
-            <div class="collapse navbar-collapse" id="navbarNav">
-                <ul class="navbar-nav ms-auto">
-                    <li class="nav-item">
-                        <a class="nav-link" href="/">
-                            <i class="bi bi-house"></i> Dashboard
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link" href="/scan/new">
-                            <i class="bi bi-plus-circle"></i> New Scan
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link" href="/reports">
-                            <i class="bi bi-file-text"></i> Reports
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link" href="/settings">
-                            <i class="bi bi-gear"></i> Settings
-                        </a>
-                    </li>
-                </ul>
-            </div>
-        </div>
+
+<!-- ── SIDEBAR ──────────────────────────────────────────────── -->
+<aside class="wb-sidebar">
+    <a class="wb-sidebar-brand" href="/">
+        <div class="brand-icon"><i class="bi bi-shield-lock-fill"></i></div>
+        <div class="brand-name">Web<span>Box</span></div>
+    </a>
+
+    <nav class="wb-nav">
+        <div class="wb-nav-section">Main</div>
+        <a href="/" class="{% if request.path == '/' %}active{% endif %}">
+            <i class="bi bi-speedometer2"></i> Dashboard
+        </a>
+        <a href="/scan/new" class="{% if request.path == '/scan/new' %}active{% endif %}">
+            <i class="bi bi-plus-circle-fill"></i> New Scan
+        </a>
+        <a href="/reports" class="{% if request.path.startswith('/reports') %}active{% endif %}">
+            <i class="bi bi-file-earmark-bar-graph-fill"></i> Reports
+        </a>
+        <a href="/visualizations" class="{% if request.path.startswith('/visualizations') %}active{% endif %}">
+            <i class="bi bi-bar-chart-line-fill"></i> Visualizations
+        </a>
+        <a href="/app-logs" class="{% if request.path.startswith('/app-logs') %}active{% endif %}">
+            <i class="bi bi-journal-code"></i> App Logs
+        </a>
+        <a href="/findings" class="{% if request.path.startswith('/findings') %}active{% endif %}">
+            <i class="bi bi-shield-exclamation"></i> Findings
+        </a>
+        <a href="/assets" class="{% if request.path.startswith('/assets') %}active{% endif %}">
+            <i class="bi bi-hdd-network-fill"></i> Assets
+        </a>
+        <a href="/ai" class="{% if request.path.startswith('/ai') %}active{% endif %}"
+           style="display:flex;align-items:center;justify-content:space-between;">
+            <span><i class="bi bi-robot"></i> AI Assistant</span>
+            <span id="aiStatusDot" style="width:7px;height:7px;border-radius:50%;background:#6b7280;flex-shrink:0;" title="Ollama status"></span>
+        </a>
+
+        <div class="wb-nav-section" style="margin-top:16px;">System</div>
+        <a href="/settings" class="{% if request.path == '/settings' %}active{% endif %}">
+            <i class="bi bi-gear-fill"></i> Settings
+        </a>
     </nav>
 
-    <!-- Main Content -->
-    <div class="container-fluid">
-        <div class="row">
-            <!-- Main Content Area -->
-            <main class="col-md-12 ms-sm-auto px-md-4 mt-4">
-                {% with messages = get_flashed_messages(with_categories=true) %}
-                    {% if messages %}
-                        {% for category, message in messages %}
-                            <div class="alert alert-{{ category }} alert-dismissible fade show" role="alert">
-                                {{ message }}
-                                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                            </div>
-                        {% endfor %}
-                    {% endif %}
-                {% endwith %}
-
-                {% block content %}{% endblock %}
-            </main>
+    <div class="wb-sidebar-footer">
+        <div class="d-flex align-items-center justify-content-between">
+            <span class="version-badge">v1.0.0</span>
+            <span id="sidebarConnDot" style="width:8px;height:8px;border-radius:50%;background:#6b7280;display:inline-block;" title="WebSocket status"></span>
         </div>
     </div>
+</aside>
 
-    <!-- Bootstrap JS -->
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-    <!-- Socket.IO -->
-    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+<!-- ── TOP BAR ──────────────────────────────────────────────── -->
+<header class="wb-topbar">
+    <div class="wb-topbar-title">
+        <i class="bi bi-{% block topbar_icon %}speedometer2{% endblock %}"></i>
+        {% block topbar_title %}Dashboard{% endblock %}
+    </div>
+    <span id="wsStatusDot" class="wb-connection-dot disconnected" title="WebSocket disconnected"></span>
+    <small id="wsStatusText" style="color:rgba(255,255,255,.4);font-size:11px;">Connecting...</small>
+    <a href="/scan/new" class="btn-new-scan">
+        <i class="bi bi-plus-lg"></i> New Scan
+    </a>
+</header>
 
-    {% block extra_js %}{% endblock %}
+<!-- ── MAIN ─────────────────────────────────────────────────── -->
+<div class="wb-main">
+    <div class="wb-content">
+
+        <!-- Flash messages -->
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+            <div class="flash-container">
+                {% for category, message in messages %}
+                <div class="wb-alert wb-alert-{{ category }}">
+                    {{ message }}
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+        {% endwith %}
+
+        {% block content %}{% endblock %}
+    </div>
+</div>
+
+<!-- Bootstrap JS -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<!-- Socket.IO -->
+<script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+
+<script>
+    // Global WebSocket status indicator
+    const _wsStatusDot  = document.getElementById('wsStatusDot');
+    const _wsStatusText = document.getElementById('wsStatusText');
+    const _sidebarDot   = document.getElementById('sidebarConnDot');
+
+    function _setWsConnected(ok) {
+        if (ok) {
+            _wsStatusDot.classList.remove('disconnected');
+            _wsStatusText.textContent = 'Live';
+            _sidebarDot.style.background = '#22c55e';
+            _sidebarDot.style.boxShadow  = '0 0 6px #22c55e';
+        } else {
+            _wsStatusDot.classList.add('disconnected');
+            _wsStatusText.textContent = 'Disconnected';
+            _sidebarDot.style.background = '#ef4444';
+            _sidebarDot.style.boxShadow  = '0 0 6px #ef4444';
+        }
+    }
+
+    // Expose a global socket for pages that need it
+    window._wbSocket = io();
+    window._wbSocket.on('connect',    () => _setWsConnected(true));
+    window._wbSocket.on('disconnect', () => _setWsConnected(false));
+
+    // AI status dot in sidebar (non-blocking)
+    fetch('/api/ai/status').then(r => r.json()).then(d => {
+        const dot = document.getElementById('aiStatusDot');
+        if (dot) dot.style.background = d.available ? '#22c55e' : '#6b7280';
+    }).catch(() => {});
+
+    // ── Global toast helper (available on every page) ─────────────────────
+    window.showToast = function(msg, type = 'info') {
+        const colours = { success: '#22c55e', error: '#ef4444', warning: '#f97316', info: '#3b82f6' };
+        const t = document.createElement('div');
+        t.textContent = msg;
+        Object.assign(t.style, {
+            position: 'fixed', bottom: '24px', right: '24px', zIndex: 9999,
+            background: colours[type] || colours.info,
+            color: '#fff', padding: '10px 18px', borderRadius: '8px',
+            fontSize: '13px', fontWeight: '600', boxShadow: '0 4px 16px rgba(0,0,0,.3)',
+            opacity: '0', transition: 'opacity .25s',
+        });
+        document.body.appendChild(t);
+        requestAnimationFrame(() => { t.style.opacity = '1'; });
+        setTimeout(() => {
+            t.style.opacity = '0';
+            setTimeout(() => t.remove(), 300);
+        }, 3500);
+    };
+</script>
+
+{% block extra_js %}{% endblock %}
 </body>
 </html>

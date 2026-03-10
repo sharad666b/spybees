@@ -1,10 +1,16 @@
 """Information Disclosure Detection Module"""
+import hashlib
+import json
+import re
 import requests
-from typing import Dict, List
+from typing import Dict, List, Optional
 from urllib.parse import urljoin, urlparse
 
 from core.logger import WebBoxLogger
 from core.scanner_engine import ScannerEngine
+
+# Minimum response body size to consider a finding real (soft-404 filter)
+_MIN_BODY_SIZE = 101
 
 
 def run(target: str, engine: ScannerEngine, logger: WebBoxLogger, config: Dict) -> List[Dict]:
@@ -24,8 +30,15 @@ def run(target: str, engine: ScannerEngine, logger: WebBoxLogger, config: Dict) 
 
     logger.info(f"Checking for information disclosure at {target}")
 
+    # Detect soft-404 behaviour once — many SPAs/CDNs return HTTP 200 for
+    # every path, serving the homepage HTML.  We probe a random path first
+    # and record the response fingerprint so we can skip identical responses.
+    soft404 = _get_soft404_baseline(target, logger)
+    if soft404['is_soft404_site']:
+        logger.info('[info_disclosure] Soft-404 detected — applying content validation to reduce FPs')
+
     # Check for exposed files and directories
-    findings.extend(_check_exposed_files(target, logger))
+    findings.extend(_check_exposed_files(target, logger, soft404))
 
     # Check for .git exposure
     findings.extend(_check_git_exposure(target, engine, logger))
@@ -37,14 +50,106 @@ def run(target: str, engine: ScannerEngine, logger: WebBoxLogger, config: Dict) 
     findings.extend(_check_directory_listing(target, logger))
 
     # Check for backup files
-    findings.extend(_check_backup_files(target, logger))
+    findings.extend(_check_backup_files(target, logger, soft404))
 
     return findings
 
 
-def _check_exposed_files(target: str, logger: WebBoxLogger) -> List[Dict]:
-    """Check for common exposed sensitive files"""
+# ── Soft-404 baseline probe ────────────────────────────────────────────────
+
+def _get_soft404_baseline(target: str, logger: WebBoxLogger) -> dict:
+    """
+    Fetch a random non-existent path to fingerprint soft-404 behaviour.
+    Returns a dict with:
+        is_soft404_site  – bool
+        hash             – MD5 of first 8 KB (or None)
+        size             – content length of the 404 response
+    """
+    result = {'is_soft404_site': False, 'hash': None, 'size': 0}
+    probe_url = target.rstrip('/') + '/_hexavault_probe_xyzzy_nonexistent_path_'
+    try:
+        r = requests.get(probe_url, timeout=6, verify=False, allow_redirects=True)
+        if r.status_code == 200 and len(r.content) > 0:
+            result['is_soft404_site'] = True
+            result['hash'] = hashlib.md5(r.content[:8192]).hexdigest()
+            result['size'] = len(r.content)
+    except Exception:
+        pass
+    return result
+
+
+# ── Content validation ─────────────────────────────────────────────────────
+
+def _content_matches_file(filename: str, body: str) -> bool:
+    """
+    Return True only if the response body plausibly contains the expected
+    file content — not just a generic HTML page (soft-404 false positive).
+    """
+    lower = body[:500].lower()
+    is_html = bool(re.search(r'<!doctype\s+html|<html[\s>]|<head[\s>]|<body[\s>]', lower))
+
+    if filename.startswith('.env') or filename.endswith('.env'):
+        # Must contain KEY=VALUE pairs
+        return bool(re.search(r'^[A-Z_][A-Z0-9_]*\s*=', body, re.MULTILINE))
+
+    if filename.endswith('.json'):
+        try:
+            json.loads(body)
+            return True
+        except (json.JSONDecodeError, ValueError):
+            return False
+
+    if filename.endswith(('.yml', '.yaml')):
+        return ':' in body and '\n' in body and not is_html
+
+    if filename.endswith('.php'):
+        return '<?php' in body or '<?=' in body
+
+    if filename.endswith('.py'):
+        return bool(re.search(r'^(import |from |def |class )', body, re.MULTILINE))
+
+    if filename == 'Dockerfile':
+        return bool(re.search(r'^FROM\s+', body, re.MULTILINE))
+
+    if filename in ('.htpasswd',):
+        return bool(re.search(r'^\w+:\$', body, re.MULTILINE))
+
+    if filename in ('.htaccess',):
+        return bool(re.search(
+            r'^(RewriteRule|RewriteEngine|Options|Allow|Deny|Order|AuthType)',
+            body, re.MULTILINE | re.IGNORECASE))
+
+    # Catch-all: if we got HTML back for a non-HTML file → FP
+    return not is_html
+
+
+def _is_soft404_response(response, soft404: dict) -> bool:
+    """
+    Return True if the response looks like the site's generic soft-404 page.
+    Checks:
+      1. Body too small (<= _MIN_BODY_SIZE)
+      2. Content hash matches baseline
+      3. Size very close to baseline (within ±500 bytes)
+    """
+    body_size = len(response.content)
+
+    if body_size <= _MIN_BODY_SIZE:
+        return True
+
+    if soft404['is_soft404_site'] and soft404['hash']:
+        body_hash = hashlib.md5(response.content[:8192]).hexdigest()
+        if body_hash == soft404['hash']:
+            return True
+        if abs(body_size - soft404['size']) < 500:
+            return True
+
+    return False
+
+
+def _check_exposed_files(target: str, logger: WebBoxLogger, soft404: dict) -> List[Dict]:
+    """Check for common exposed sensitive files with soft-404 and content validation."""
     findings = []
+    skipped = 0
 
     # Common sensitive files
     sensitive_files = [
@@ -94,22 +199,49 @@ def _check_exposed_files(target: str, logger: WebBoxLogger) -> List[Dict]:
         try:
             response = requests.get(url, timeout=5, verify=False, allow_redirects=False)
 
-            if response.status_code == 200:
-                logger.finding(
-                    severity=_get_file_severity(file),
-                    title=f"Exposed Sensitive File: {file}",
-                    description=f"Accessible file found at: {url}\nStatus: {response.status_code}"
+            if response.status_code != 200:
+                continue
+
+            # ── FP filters ────────────────────────────────────────────────
+            # 1. Size check (empty / too small → skip)
+            # 2. Soft-404 fingerprint match → skip
+            if _is_soft404_response(response, soft404):
+                skipped += 1
+                continue
+
+            # 3. Content-type + content validation: if we got HTML back
+            #    for a non-HTML file, verify the body actually has file content
+            ct = response.headers.get('Content-Type', '').lower()
+            if 'text/html' in ct:
+                body_preview = response.text[:4000]
+                if not _content_matches_file(file, body_preview):
+                    skipped += 1
+                    continue
+            # ──────────────────────────────────────────────────────────────
+
+            body_size = len(response.content)
+            logger.finding(
+                severity=_get_file_severity(file),
+                title=f"Exposed Sensitive File: {file}",
+                description=(
+                    f"Accessible file found at: {url}\n"
+                    f"Status: {response.status_code} | Size: {body_size} bytes"
                 )
-                findings.append({
-                    'type': 'exposed_file',
-                    'file': file,
-                    'url': url,
-                    'status_code': response.status_code,
-                    'severity': _get_file_severity(file)
-                })
+            )
+            findings.append({
+                'type': 'exposed_file',
+                'file': file,
+                'url': url,
+                'status_code': response.status_code,
+                'size': body_size,
+                'severity': _get_file_severity(file)
+            })
 
         except requests.exceptions.RequestException:
             pass
+
+    if skipped:
+        logger.info(f'[info_disclosure] Skipped {skipped} file(s) — empty/soft-404/HTML response')
 
     return findings
 
@@ -308,13 +440,9 @@ def _check_directory_listing(target: str, logger: WebBoxLogger) -> List[Dict]:
     return findings
 
 
-def _check_backup_files(target: str, logger: WebBoxLogger) -> List[Dict]:
-    """Check for backup files"""
+def _check_backup_files(target: str, logger: WebBoxLogger, soft404: dict) -> List[Dict]:
+    """Check for backup files with soft-404 and size filtering."""
     findings = []
-
-    # Get base URL components
-    parsed = urlparse(target)
-    base_path = parsed.path.rstrip('/')
 
     # Common backup extensions
     backup_extensions = ['.bak', '.backup', '.old', '.orig', '.save', '.swp', '.tmp', '~']
@@ -328,20 +456,38 @@ def _check_backup_files(target: str, logger: WebBoxLogger) -> List[Dict]:
             url = urljoin(target, backup_file)
 
             try:
-                response = requests.get(url, timeout=5, verify=False)
+                response = requests.get(url, timeout=5, verify=False, allow_redirects=False)
 
-                if response.status_code == 200:
-                    logger.finding(
-                        severity='high',
-                        title=f"Backup File Found: {backup_file}",
-                        description=f"Accessible backup file: {url}\nMay contain source code or sensitive data"
+                if response.status_code != 200:
+                    continue
+
+                # Skip empty / soft-404 responses
+                if _is_soft404_response(response, soft404):
+                    continue
+
+                # Backup files should not return HTML
+                ct = response.headers.get('Content-Type', '').lower()
+                if 'text/html' in ct:
+                    body_preview = response.text[:500]
+                    if re.search(r'<!doctype\s+html|<html[\s>]', body_preview, re.IGNORECASE):
+                        continue
+
+                body_size = len(response.content)
+                logger.finding(
+                    severity='high',
+                    title=f"Backup File Found: {backup_file}",
+                    description=(
+                        f"Accessible backup file: {url} | Size: {body_size} bytes\n"
+                        f"May contain source code or sensitive data"
                     )
-                    findings.append({
-                        'type': 'backup_file',
-                        'file': backup_file,
-                        'url': url,
-                        'severity': 'high'
-                    })
+                )
+                findings.append({
+                    'type': 'backup_file',
+                    'file': backup_file,
+                    'url': url,
+                    'size': body_size,
+                    'severity': 'high'
+                })
 
             except requests.exceptions.RequestException:
                 pass

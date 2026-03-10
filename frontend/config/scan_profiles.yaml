@@ -1,11 +1,13 @@
 # WebBox Scan Profiles Configuration
 
 quick:
-  description: "Fast scan focusing on low-hanging fruit"
+  description: "Fast scan focusing on low-hanging fruit (no heavy tools)"
   timeout: 300  # 5 minutes
   modules:
     - security_headers
     - info_disclosure
+    - ssl_tls
+    - cors_check
   options:
     threads: 5
     depth: 1
@@ -24,8 +26,15 @@ standard:
     - security_headers
     - info_disclosure
     - ssl_tls
+    - cors_check
     - directory_enum
+    - js_analysis
+    - api_discovery
     - vulnerability_scan
+    - exposure_scan
+    - subdomain_discovery
+    - wordpress_scan
+    - google_dork
   options:
     threads: 10
     depth: 2
@@ -50,7 +59,7 @@ standard:
 
 deep:
   description: "Comprehensive scan for professional pentesting"
-  timeout: 3600  # 60 minutes
+  timeout: 7200  # 2 hours
   modules:
     - all
   options:
@@ -66,6 +75,7 @@ deep:
       - technologies
       - exposures
       - takeovers
+      - default-logins
     directory_wordlist: /scans/wordlists/comprehensive.txt
     extensions:
       - php
@@ -93,10 +103,114 @@ deep:
     ssl_options:
       check_vulnerabilities: true
       cipher_analysis: true
+    # OpenVAS settings (requires hexavault-openvas container)
+    openvas_host: "127.0.0.1"
+    openvas_port: 9392
+    openvas_user: "admin"
+    openvas_password: "admin"
+    # IDOR module settings (idor_scan)
+    idor_max_endpoints: 300   # cap to avoid timeouts
+    idor_size_delta_threshold: 80   # bytes
+    idor_similarity_threshold: 0.92
+
+# OWASP Top 10 profile — full detection + exploitation
+owasp:
+  description: "OWASP Top 10 (2021) full coverage — detection + exploitation"
+  timeout: 3600  # 1 hour
+  modules:
+    - owasp_scan        # A01-A10 in one engine
+    - injection_tests   # SQLi (sqlmap) + XSS (dalfox)
+    - idor_scan         # A01 deep IDOR
+    - security_headers  # A05 supplemental
+    - ssl_tls           # A02 supplemental
+    - default_creds     # A07 supplemental
+    - api_discovery     # A01/A05 API surface
+    - js_analysis       # A06 JS library vulns
+    - cors_check        # A05 CORS
+  options:
+    threads: 10
+    depth: 3
+    aggressive: true
+
+# API / OSINT focused profile
+osint:
+  description: "OSINT and exposure discovery — no active scanning"
+  timeout: 1800  # 30 minutes
+  modules:
+    - subdomain_discovery
+    - takeover_detection
+    - github_secrets
+    - cloud_exposure
+    - google_dork
+    - exposure_scan
+  options:
+    threads: 5
+    depth: 2
+    aggressive: false
+
+# API security profile
+api:
+  description: "API security testing"
+  timeout: 1800  # 30 minutes
+  modules:
+    - security_headers
+    - cors_check
+    - ssl_tls
+    - api_security
+    - api_discovery
+    - js_analysis
+    - injection_tests
+    - idor_scan
+  options:
+    threads: 10
+    depth: 2
+    aggressive: false
+
+# ── Full Auto Pentest profile ─────────────────────────────────────────────────
+autopentest:
+  description: "Full automated pentest — detect + exploit + professional report"
+  timeout: 10800  # 3 hours
+  modules:
+    - security_headers
+    - info_disclosure
+    - ssl_tls
+    - cors_check
+    - subdomain_discovery
+    - directory_enum
+    - exposure_scan
+    - vulnerability_scan
+    - injection_tests
+    - js_analysis
+    - api_discovery
+    - api_security
+    - nmap_scan
+    - wordpress_scan
+    - default_creds
+    - takeover_detection
+    - github_secrets
+    - cloud_exposure
+    - google_dork
+    - owasp_scan
+    - idor_scan
+  options:
+    threads: 15
+    depth: 3
+    aggressive: true
+    wordlist: comprehensive
+    auto_pentest: true
+    nuclei_templates:
+      - cves
+      - exposed-panels
+      - misconfiguration
+      - vulnerabilities
+      - technologies
+      - exposures
+      - takeovers
+      - default-logins
 
 # Custom profile example
 custom:
-  description: "Custom scan profile - modify as needed"
+  description: "Custom scan profile — modify as needed"
   timeout: 1200  # 20 minutes
   modules:
     - security_headers

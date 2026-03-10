@@ -1,0 +1,491 @@
+{% extends "base.html" %}
+{% block title %}App Logs — HexaVault{% endblock %}
+{% block topbar_icon %}journal-code{% endblock %}
+{% block topbar_title %}App Logs — HTTP Request/Response Browser{% endblock %}
+
+{% block extra_css %}
+<style>
+.stats-bar { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
+.stat-pill {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1;
+    min-width: 160px;
+}
+.stat-pill i { font-size: 20px; color: var(--accent); }
+.stat-pill .val { font-size: 22px; font-weight: 800; }
+.stat-pill .lbl { font-size: 11px; color: var(--text-muted); }
+
+.filter-bar {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 14px 18px;
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    margin-bottom: 16px;
+}
+.filter-bar label { font-size: 11px; font-weight: 600; color: var(--text-muted); display: block; margin-bottom: 4px; }
+.filter-bar select,
+.filter-bar input {
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 13px;
+    color: var(--text-main);
+    background: #f8f9fc;
+    min-width: 110px;
+}
+.filter-bar select:focus, .filter-bar input:focus { outline: none; border-color: var(--accent); }
+
+/* Status code badges */
+.sc-2xx { background: rgba(34,197,94,.15); color: #16a34a; }
+.sc-3xx { background: rgba(59,130,246,.15); color: #1d4ed8; }
+.sc-4xx { background: rgba(249,115,22,.15); color: #c2410c; }
+.sc-5xx { background: rgba(239,68,68,.15);  color: #b91c1c; }
+.sc-other{ background: rgba(107,114,128,.15); color: #6b7280; }
+
+.sc-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 700;
+    font-family: monospace;
+}
+
+/* Method badges */
+.method-GET    { background: rgba(34,197,94,.12);  color: #166534; }
+.method-POST   { background: rgba(59,130,246,.12); color: #1d4ed8; }
+.method-PUT    { background: rgba(234,179,8,.12);  color: #854d0e; }
+.method-PATCH  { background: rgba(249,115,22,.12); color: #c2410c; }
+.method-DELETE { background: rgba(239,68,68,.12);  color: #b91c1c; }
+.method-other  { background: rgba(107,114,128,.12);color: #4b5563; }
+
+.method-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    font-family: monospace;
+}
+
+.url-cell {
+    max-width: 320px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: 'Cascadia Code', monospace;
+    font-size: 12px;
+    color: var(--text-main);
+}
+
+.detail-row td {
+    padding: 0 !important;
+    border: none !important;
+    background: #f8f9fc;
+}
+.detail-inner {
+    padding: 16px 20px;
+    border-top: 1px solid var(--border-color);
+}
+.detail-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+}
+.detail-section { margin-bottom: 12px; }
+.detail-section h6 {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .6px;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+}
+.detail-code {
+    background: #0d0d1a;
+    color: #c9d1d9;
+    border-radius: 6px;
+    padding: 10px 12px;
+    font-family: 'Cascadia Code', 'Fira Code', monospace;
+    font-size: 11px;
+    white-space: pre-wrap;
+    word-break: break-all;
+    max-height: 200px;
+    overflow-y: auto;
+}
+
+.owasp-badge {
+    display: inline-block;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    background: rgba(124,58,237,.12);
+    color: var(--accent);
+    font-family: monospace;
+}
+
+.pagination-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 20px;
+    border-top: 1px solid var(--border-color);
+    font-size: 13px;
+    color: var(--text-muted);
+}
+.page-btns { display: flex; gap: 6px; }
+.page-btn {
+    padding: 4px 12px;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: #fff;
+    cursor: pointer;
+    font-size: 12px;
+    color: var(--text-main);
+}
+.page-btn:hover { background: #f0f2f8; }
+.page-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+.page-btn:disabled { opacity: .4; cursor: default; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="wb-page-header">
+    <h1><i class="bi bi-journal-code"></i> App Logs</h1>
+    <p>Browse every HTTP request made during scanning — headers, bodies, timing and OWASP mapping.</p>
+</div>
+
+<!-- Stats Bar -->
+<div class="stats-bar" id="statsBar">
+    <div class="stat-pill">
+        <i class="bi bi-arrow-left-right"></i>
+        <div><div class="val" id="statTotal">—</div><div class="lbl">Total Requests</div></div>
+    </div>
+    <div class="stat-pill">
+        <i class="bi bi-link-45deg"></i>
+        <div><div class="val" id="statUrls">—</div><div class="lbl">Unique URLs</div></div>
+    </div>
+    <div class="stat-pill">
+        <i class="bi bi-exclamation-triangle-fill" style="color:#f97316"></i>
+        <div><div class="val" id="statErrors">—</div><div class="lbl">4xx / 5xx Errors</div></div>
+    </div>
+    <div class="stat-pill">
+        <i class="bi bi-clock-history"></i>
+        <div><div class="val" id="statAvgTime">—</div><div class="lbl">Avg Response (ms)</div></div>
+    </div>
+</div>
+
+<!-- Filters -->
+<div class="filter-bar">
+    <div>
+        <label>Scan</label>
+        <select id="fScan">
+            <option value="">All Scans</option>
+        </select>
+    </div>
+    <div>
+        <label>OWASP</label>
+        <select id="fOwasp">
+            <option value="">All</option>
+            <option>A01</option><option>A02</option><option>A03</option>
+            <option>A04</option><option>A05</option><option>A06</option>
+            <option>A07</option><option>A08</option><option>A09</option>
+            <option>A10</option><option>RECON</option><option>multi</option>
+        </select>
+    </div>
+    <div>
+        <label>Method</label>
+        <select id="fMethod">
+            <option value="">All</option>
+            <option>GET</option><option>POST</option><option>PUT</option>
+            <option>PATCH</option><option>DELETE</option><option>HEAD</option><option>OPTIONS</option>
+        </select>
+    </div>
+    <div>
+        <label>Status</label>
+        <select id="fStatus">
+            <option value="">All</option>
+            <option value="200-299">2xx Success</option>
+            <option value="300-399">3xx Redirect</option>
+            <option value="400-499">4xx Client Error</option>
+            <option value="500-599">5xx Server Error</option>
+        </select>
+    </div>
+    <div>
+        <label>Domain</label>
+        <input type="text" id="fDomain" placeholder="example.com">
+    </div>
+    <div>
+        <label>URL contains</label>
+        <input type="text" id="fUrl" placeholder="/api/...">
+    </div>
+    <div style="display:flex;gap:8px;align-items:flex-end;">
+        <button class="btn-wb btn-wb-sm" onclick="applyFilters()"><i class="bi bi-funnel"></i> Filter</button>
+        <button class="btn-wb btn-wb-sm btn-wb-outline" onclick="resetFilters()"><i class="bi bi-x"></i> Clear</button>
+    </div>
+    <div style="display:flex;gap:8px;align-items:flex-end;margin-left:auto;">
+        <button class="btn-wb btn-wb-sm btn-wb-outline" onclick="exportLogs('csv')"><i class="bi bi-filetype-csv"></i> CSV</button>
+        <button class="btn-wb btn-wb-sm btn-wb-outline" onclick="exportLogs('json')"><i class="bi bi-filetype-json"></i> JSON</button>
+    </div>
+</div>
+
+<!-- Table -->
+<div class="wb-card">
+    <div class="wb-card-body" style="padding:0;">
+        <div style="overflow-x:auto;">
+            <table class="wb-table" id="logsTable">
+                <thead>
+                    <tr>
+                        <th>Timestamp</th>
+                        <th>Scan</th>
+                        <th>Module</th>
+                        <th>OWASP</th>
+                        <th>Method</th>
+                        <th>URL</th>
+                        <th>Status</th>
+                        <th>Size</th>
+                        <th>Time (ms)</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody id="logsBody">
+                    <tr><td colspan="10" class="text-center" style="padding:40px;color:var(--text-muted);">
+                        <i class="bi bi-hourglass-split" style="font-size:24px;"></i><br>Loading…
+                    </td></tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="pagination-bar" id="paginationBar" style="display:none;">
+            <span id="pageInfo"></span>
+            <div class="page-btns" id="pageBtns"></div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let _currentPage = 1;
+let _totalRecords = 0;
+const PER_PAGE = 50;
+
+function _fmtTime(iso) {
+    if (!iso) return '';
+    try { return new Date(iso).toLocaleString(); } catch { return iso; }
+}
+
+function _scBadge(sc) {
+    if (!sc) return '<span class="sc-badge sc-other">—</span>';
+    const cls = sc >= 500 ? 'sc-5xx' : sc >= 400 ? 'sc-4xx' : sc >= 300 ? 'sc-3xx' : sc >= 200 ? 'sc-2xx' : 'sc-other';
+    return `<span class="sc-badge ${cls}">${sc}</span>`;
+}
+
+function _methodBadge(m) {
+    if (!m) return '';
+    const cls = ['GET','POST','PUT','PATCH','DELETE'].includes(m) ? `method-${m}` : 'method-other';
+    return `<span class="method-badge ${cls}">${m}</span>`;
+}
+
+function _owaspBadge(cat) {
+    if (!cat) return '';
+    return `<span class="owasp-badge">${cat}</span>`;
+}
+
+function _fmt(n) { return n != null ? n.toLocaleString() : '—'; }
+
+function _escHtml(s) {
+    if (!s) return '';
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function _jsonPretty(obj) {
+    if (!obj || Object.keys(obj).length === 0) return '{}';
+    try { return JSON.stringify(obj, null, 2); } catch { return String(obj); }
+}
+
+function _buildFiltersQuery() {
+    const params = new URLSearchParams();
+    const scan    = document.getElementById('fScan').value;
+    const owasp   = document.getElementById('fOwasp').value;
+    const method  = document.getElementById('fMethod').value;
+    const status  = document.getElementById('fStatus').value;
+    const domain  = document.getElementById('fDomain').value.trim();
+    const url     = document.getElementById('fUrl').value.trim();
+    if (scan)   params.set('scan_id', scan);
+    if (owasp)  params.set('owasp', owasp);
+    if (method) params.set('method', method);
+    if (status) {
+        const [mn, mx] = status.split('-');
+        params.set('status_min', mn); params.set('status_max', mx);
+    }
+    if (domain) params.set('domain', domain);
+    if (url)    params.set('url', url);
+    return params;
+}
+
+async function fetchLogs(page=1) {
+    _currentPage = page;
+    const params = _buildFiltersQuery();
+    params.set('page', page);
+    params.set('per_page', PER_PAGE);
+    try {
+        const resp = await fetch('/api/app-logs?' + params.toString());
+        const data = await resp.json();
+        if (!data.success) { showError(data.error); return; }
+        _totalRecords = data.total;
+        renderTable(data.records);
+        renderStats(data.stats);
+        renderPagination(data.total, page);
+    } catch(e) {
+        showError(e.message);
+    }
+}
+
+function renderStats(stats) {
+    if (!stats) return;
+    document.getElementById('statTotal').textContent   = _fmt(stats.total_requests);
+    document.getElementById('statUrls').textContent    = _fmt(stats.unique_urls);
+    document.getElementById('statErrors').textContent  = _fmt(stats.error_count);
+    document.getElementById('statAvgTime').textContent = stats.avg_response_time_ms != null ? stats.avg_response_time_ms : '—';
+}
+
+function renderTable(records) {
+    const tbody = document.getElementById('logsBody');
+    if (!records || records.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="10" class="text-center" style="padding:40px;color:var(--text-muted);">
+            <i class="bi bi-inbox" style="font-size:32px;opacity:.3;"></i><br>No request logs found for current filters.</td></tr>`;
+        return;
+    }
+    tbody.innerHTML = records.map((r, i) => {
+        const ts = _fmtTime(r.timestamp);
+        const scanShort = (r.scan_id || '').replace(/^scan_/, '').slice(0,14);
+        const urlTrunc = (r.url || '').length > 70 ? r.url.slice(0,67)+'…' : r.url;
+        const size = r.response_size ? (r.response_size > 1024 ? (r.response_size/1024).toFixed(1)+'K' : r.response_size+'B') : '—';
+        return `
+        <tr class="log-row" data-idx="${i}">
+            <td style="font-size:11px;color:var(--text-muted);white-space:nowrap;">${_escHtml(ts)}</td>
+            <td style="font-size:11px;font-family:monospace;">${_escHtml(scanShort)}</td>
+            <td style="font-size:12px;">${_escHtml(r.module||'')}</td>
+            <td>${_owaspBadge(r.owasp_category)}</td>
+            <td>${_methodBadge(r.method)}</td>
+            <td><div class="url-cell" title="${_escHtml(r.url)}">${_escHtml(urlTrunc)}</div></td>
+            <td>${_scBadge(r.status_code)}</td>
+            <td style="font-size:12px;">${size}</td>
+            <td style="font-size:12px;">${r.response_time_ms != null ? r.response_time_ms : '—'}</td>
+            <td><button class="btn-wb btn-wb-sm btn-wb-outline" onclick="toggleDetail(${i}, event)">
+                <i class="bi bi-chevron-down" id="chevron-${i}"></i>
+            </button></td>
+        </tr>
+        <tr class="detail-row" id="detail-${i}" style="display:none;">
+            <td colspan="10">
+                <div class="detail-inner">
+                    <div class="detail-grid">
+                        <div>
+                            <div class="detail-section">
+                                <h6><i class="bi bi-arrow-up-circle"></i> Request Headers</h6>
+                                <div class="detail-code">${_escHtml(_jsonPretty(r.request_headers))}</div>
+                            </div>
+                            <div class="detail-section">
+                                <h6><i class="bi bi-body-text"></i> Request Body</h6>
+                                <div class="detail-code">${_escHtml(r.request_body||'(empty)')}</div>
+                            </div>
+                        </div>
+                        <div>
+                            <div class="detail-section">
+                                <h6><i class="bi bi-arrow-down-circle"></i> Response Headers</h6>
+                                <div class="detail-code">${_escHtml(_jsonPretty(r.response_headers))}</div>
+                            </div>
+                            <div class="detail-section">
+                                <h6><i class="bi bi-file-text"></i> Response Body (snippet)</h6>
+                                <div class="detail-code">${_escHtml(r.response_body_snippet||'(empty)')}</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div style="margin-top:8px;font-size:12px;color:var(--text-muted);">
+                        <b>Full URL:</b> <code>${_escHtml(r.url||'')}</code>
+                        ${r.redirect_location ? `&nbsp;&nbsp;<b>Redirect→</b> <code>${_escHtml(r.redirect_location)}</code>` : ''}
+                    </div>
+                </div>
+            </td>
+        </tr>`;
+    }).join('');
+    // Store records for detail expand
+    window._logRecords = records;
+}
+
+function toggleDetail(idx, e) {
+    const row = document.getElementById(`detail-${idx}`);
+    const chevron = document.getElementById(`chevron-${idx}`);
+    const visible = row.style.display !== 'none';
+    row.style.display = visible ? 'none' : 'table-row';
+    chevron.className = visible ? 'bi bi-chevron-down' : 'bi bi-chevron-up';
+}
+
+function renderPagination(total, page) {
+    const bar = document.getElementById('paginationBar');
+    const pages = Math.ceil(total / PER_PAGE);
+    if (pages <= 1) { bar.style.display = 'none'; return; }
+    bar.style.display = 'flex';
+    document.getElementById('pageInfo').textContent = `Showing ${((page-1)*PER_PAGE)+1}–${Math.min(page*PER_PAGE, total)} of ${total}`;
+    const btns = document.getElementById('pageBtns');
+    let html = `<button class="page-btn" ${page===1?'disabled':''} onclick="fetchLogs(${page-1})">‹ Prev</button>`;
+    const start = Math.max(1, page-2), end = Math.min(pages, page+2);
+    for (let p = start; p <= end; p++) {
+        html += `<button class="page-btn ${p===page?'active':''}" onclick="fetchLogs(${p})">${p}</button>`;
+    }
+    html += `<button class="page-btn" ${page===pages?'disabled':''} onclick="fetchLogs(${page+1})">Next ›</button>`;
+    btns.innerHTML = html;
+}
+
+function showError(msg) {
+    document.getElementById('logsBody').innerHTML = `<tr><td colspan="10" style="padding:30px;color:var(--sev-critical);text-align:center;">Error: ${msg}</td></tr>`;
+}
+
+function applyFilters() { fetchLogs(1); }
+
+function resetFilters() {
+    ['fScan','fOwasp','fMethod','fStatus'].forEach(id => document.getElementById(id).value='');
+    ['fDomain','fUrl'].forEach(id => document.getElementById(id).value='');
+    fetchLogs(1);
+}
+
+function exportLogs(fmt) {
+    const params = _buildFiltersQuery();
+    window.location.href = `/api/app-logs/export/${fmt}?${params.toString()}`;
+}
+
+// Populate scan dropdown
+async function loadScans() {
+    try {
+        const resp = await fetch('/api/app-logs/scans');
+        const data = await resp.json();
+        if (!data.success) return;
+        const sel = document.getElementById('fScan');
+        data.scan_ids.forEach(sid => {
+            const opt = document.createElement('option');
+            opt.value = sid;
+            opt.textContent = sid.replace(/^scan_/, '');
+            sel.appendChild(opt);
+        });
+    } catch(e) {}
+}
+
+// Enter key triggers filter
+['fDomain','fUrl'].forEach(id => {
+    document.getElementById(id).addEventListener('keydown', e => { if(e.key==='Enter') applyFilters(); });
+});
+
+loadScans().then(() => fetchLogs(1));
+</script>
+{% endblock %}

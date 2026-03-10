@@ -36,6 +36,14 @@
                         <i class="bi bi-filetype-json"></i> Download JSON
                     </a>
                     {% endif %}
+                    <a href="/reports/{{ report.name }}/pdf" class="btn btn-outline-danger btn-sm" target="_blank"
+                       title="Download full pentest report as PDF">
+                        <i class="bi bi-file-earmark-pdf"></i> PDF Report
+                    </a>
+                    <a href="/reports/{{ report.name }}/pdf?tp_only=1" class="btn btn-outline-success btn-sm" target="_blank"
+                       title="PDF with verified (true positive) findings only">
+                        <i class="bi bi-file-earmark-check"></i> Verified PDF
+                    </a>
                 </div>
             </div>
         </div>

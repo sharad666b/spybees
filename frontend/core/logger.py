@@ -23,6 +23,10 @@ class WebBoxLogger:
         self.console = Console()
         self.verbose = verbose
         self.findings = []
+        self.current_module = ''
+        self.request_logs = []
+        self.current_test_case = ''
+        self.current_owasp_category = ''
 
         # Severity colors
         self.severity_colors = {
@@ -61,14 +65,14 @@ class WebBoxLogger:
 
     def error(self, message: str):
         """Print error message"""
-        self.console.print(f"[red][✗][/red] {message}", file=sys.stderr)
+        self.console.print(f"[red][✗][/red] {message}")
 
     def debug(self, message: str):
         """Print debug message (only in verbose mode)"""
         if self.verbose:
             self.console.print(f"[dim][DEBUG][/dim] {message}")
 
-    def finding(self, severity: str, title: str, description: str = ""):
+    def finding(self, severity: str, title: str, description: str = "", module: str = ""):
         """
         Log a security finding
 
@@ -76,6 +80,7 @@ class WebBoxLogger:
             severity: Severity level (critical, high, medium, low, info)
             title: Finding title
             description: Finding description
+            module: Module that generated this finding (defaults to current_module)
         """
         color = self.severity_colors.get(severity.lower(), 'white')
         icon = self._get_severity_icon(severity)
@@ -89,7 +94,9 @@ class WebBoxLogger:
             'severity': severity,
             'title': title,
             'description': description,
-            'timestamp': datetime.now().isoformat()
+            'module': module or self.current_module,
+            'timestamp': datetime.now().isoformat(),
+            'status': 'open',
         })
 
     def _get_severity_icon(self, severity: str) -> str:
@@ -255,6 +262,10 @@ class WebBoxLogger:
         """
         response = self.console.input(f"[yellow]?[/yellow] {question} [y/N]: ")
         return response.lower() in ('y', 'yes')
+
+    def log_request(self, record: dict):
+        """Store an HTTP request/response record."""
+        self.request_logs.append(record)
 
     def get_findings(self) -> List[Dict]:
         """Return all logged findings"""

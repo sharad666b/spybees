@@ -1,0 +1,239 @@
+{% extends "base.html" %}
+{% block title %}Asset Inventory — HexaVault{% endblock %}
+{% block topbar_icon %}hdd-network-fill{% endblock %}
+{% block topbar_title %}Asset Inventory{% endblock %}
+
+{% block extra_css %}
+<style>
+.risk-bar-wrap {
+    width: 120px;
+    height: 8px;
+    background: #e5e7eb;
+    border-radius: 4px;
+    overflow: hidden;
+    display: inline-block;
+    vertical-align: middle;
+}
+.risk-bar-fill {
+    height: 100%;
+    border-radius: 4px;
+}
+.risk-low    { background: #22c55e; }
+.risk-med    { background: #eab308; }
+.risk-high   { background: #f97316; }
+.risk-crit   { background: #ef4444; }
+
+.domain-cell {
+    font-family: 'Cascadia Code', monospace;
+    font-size: 13px;
+    font-weight: 600;
+}
+.sev-num {
+    display: inline-block;
+    min-width: 24px;
+    text-align: center;
+    font-weight: 700;
+    font-size: 13px;
+}
+.sev-num.critical { color: var(--sev-critical); }
+.sev-num.high     { color: var(--sev-high); }
+.sev-num.medium   { color: #ca8a04; }
+.sev-num.low      { color: var(--sev-low); }
+.sev-num.info     { color: var(--sev-info); }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="wb-page-header">
+    <h1><i class="bi bi-hdd-network-fill"></i> Asset Inventory</h1>
+    <p>Aggregated view of all discovered assets (domains) and their security posture across all scans.</p>
+</div>
+
+<!-- Summary stats -->
+<div class="row g-3 mb-4" id="assetStats">
+    <div class="col-md-3">
+        <div class="wb-stat">
+            <div class="wb-stat-icon purple"><i class="bi bi-hdd-network"></i></div>
+            <div class="wb-stat-body">
+                <div class="wb-stat-number" id="statDomains">—</div>
+                <div class="wb-stat-label">Unique Domains</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="wb-stat">
+            <div class="wb-stat-icon red"><i class="bi bi-bug-fill"></i></div>
+            <div class="wb-stat-body">
+                <div class="wb-stat-number" id="statOpenFindings">—</div>
+                <div class="wb-stat-label">Open Findings</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="wb-stat">
+            <div class="wb-stat-icon orange"><i class="bi bi-exclamation-triangle-fill"></i></div>
+            <div class="wb-stat-body">
+                <div class="wb-stat-number" id="statHighRisk">—</div>
+                <div class="wb-stat-label">High Risk Assets</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="wb-stat">
+            <div class="wb-stat-icon blue"><i class="bi bi-calendar-check"></i></div>
+            <div class="wb-stat-body">
+                <div class="wb-stat-number" id="statTotalScans">—</div>
+                <div class="wb-stat-label">Total Scans</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Asset table -->
+<div class="wb-card">
+    <div class="wb-card-header">
+        <h5><i class="bi bi-table"></i> Domain Inventory</h5>
+        <div style="display:flex;gap:8px;align-items:center;">
+            <input type="text" id="searchDomain" placeholder="Filter domain…"
+                style="border:1px solid var(--border-color);border-radius:6px;padding:5px 10px;font-size:13px;background:#f8f9fc;"
+                oninput="filterTable()">
+        </div>
+    </div>
+    <div class="wb-card-body" style="padding:0;">
+        <div style="overflow-x:auto;">
+            <table class="wb-table" id="assetTable">
+                <thead>
+                    <tr>
+                        <th>Domain</th>
+                        <th>Risk Score</th>
+                        <th>Critical</th>
+                        <th>High</th>
+                        <th>Medium</th>
+                        <th>Low</th>
+                        <th>Open Findings</th>
+                        <th>Scans</th>
+                        <th>Last Scan</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="assetBody">
+                    <tr><td colspan="10" style="padding:40px;text-align:center;color:var(--text-muted);">
+                        <i class="bi bi-hourglass-split" style="font-size:24px;"></i><br>Loading…
+                    </td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let _assets = [];
+
+function _riskColor(score) {
+    if (score >= 50) return 'risk-crit';
+    if (score >= 25) return 'risk-high';
+    if (score >= 10) return 'risk-med';
+    return 'risk-low';
+}
+
+function _riskPercent(score) {
+    return Math.min(100, Math.round((score / 100) * 100));
+}
+
+function _fmtDate(iso) {
+    if (!iso) return '—';
+    try { return new Date(iso).toLocaleDateString(); } catch { return iso; }
+}
+
+function _escHtml(s) {
+    if (!s) return '';
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+async function fetchAssets() {
+    try {
+        const resp = await fetch('/api/asset-inventory');
+        const data = await resp.json();
+        if (!data.success) { showError(data.error); return; }
+        _assets = data.assets;
+        renderAssets(_assets);
+        renderStats(_assets);
+    } catch(e) {
+        showError(e.message);
+    }
+}
+
+function renderStats(assets) {
+    const total = assets.length;
+    const open = assets.reduce((s,a) => s + (a.open_findings||0), 0);
+    const highRisk = assets.filter(a => a.risk_score >= 25).length;
+    const scans = assets.reduce((s,a) => s + (a.scan_count||0), 0);
+    document.getElementById('statDomains').textContent = total;
+    document.getElementById('statOpenFindings').textContent = open;
+    document.getElementById('statHighRisk').textContent = highRisk;
+    document.getElementById('statTotalScans').textContent = scans;
+}
+
+function renderAssets(assets) {
+    const tbody = document.getElementById('assetBody');
+    if (!assets || assets.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="10" style="padding:40px;text-align:center;color:var(--text-muted);">
+            <i class="bi bi-hdd-stack" style="font-size:32px;opacity:.3;"></i><br>No assets found. Run a scan to populate inventory.</td></tr>`;
+        return;
+    }
+    tbody.innerHTML = assets.map(a => {
+        const f = a.findings || {};
+        const pct = _riskPercent(a.risk_score);
+        const riskCls = _riskColor(a.risk_score);
+        return `<tr data-domain="${_escHtml(a.domain)}">
+            <td><div class="domain-cell">${_escHtml(a.domain)}</div></td>
+            <td>
+                <div style="display:flex;align-items:center;gap:8px;">
+                    <div class="risk-bar-wrap"><div class="risk-bar-fill ${riskCls}" style="width:${pct}%"></div></div>
+                    <span style="font-size:12px;font-weight:700;color:var(--text-muted);">${a.risk_score}</span>
+                </div>
+            </td>
+            <td><span class="sev-num critical">${f.critical||0}</span></td>
+            <td><span class="sev-num high">${f.high||0}</span></td>
+            <td><span class="sev-num medium">${f.medium||0}</span></td>
+            <td><span class="sev-num low">${f.low||0}</span></td>
+            <td><span style="font-weight:700;color:${a.open_findings>0?'var(--sev-high)':'var(--sev-info)'};">${a.open_findings||0}</span></td>
+            <td style="font-size:12px;">${a.scan_count||0}</td>
+            <td style="font-size:12px;color:var(--text-muted);">${_fmtDate(a.last_scan)}</td>
+            <td>
+                <a href="/findings?domain=${encodeURIComponent(a.domain)}" class="btn-wb btn-wb-sm btn-wb-outline" style="font-size:11px;">
+                    <i class="bi bi-shield-exclamation"></i> Findings
+                </a>
+                <a href="/reports" class="btn-wb btn-wb-sm btn-wb-outline" style="font-size:11px;margin-left:4px;">
+                    <i class="bi bi-file-earmark-bar-graph"></i> Reports
+                </a>
+            </td>
+        </tr>`;
+    }).join('');
+}
+
+function filterTable() {
+    const q = document.getElementById('searchDomain').value.trim().toLowerCase();
+    document.querySelectorAll('#assetBody tr[data-domain]').forEach(row => {
+        const domain = row.dataset.domain.toLowerCase();
+        row.style.display = (!q || domain.includes(q)) ? '' : 'none';
+    });
+}
+
+function showError(msg) {
+    document.getElementById('assetBody').innerHTML = `<tr><td colspan="10" style="padding:30px;text-align:center;color:var(--sev-critical);">Error: ${msg}</td></tr>`;
+}
+
+// Pre-populate domain filter from URL
+const _urlParams = new URLSearchParams(window.location.search);
+if (_urlParams.get('domain')) {
+    document.getElementById('searchDomain').value = _urlParams.get('domain');
+}
+
+fetchAssets().then(() => {
+    if (_urlParams.get('domain')) filterTable();
+});
+</script>
+{% endblock %}

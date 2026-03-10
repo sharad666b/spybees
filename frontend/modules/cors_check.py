@@ -1,4 +1,5 @@
 """CORS Security Testing Module - Stub Implementation"""
+IS_STUB = True  # Not yet implemented — orchestrator skips this module
 from typing import Dict, List
 from core.logger import WebBoxLogger
 from core.scanner_engine import ScannerEngine

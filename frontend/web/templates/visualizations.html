@@ -1,0 +1,521 @@
+{% extends "base.html" %}
+
+{% block title %}Visualizations — WebBox{% endblock %}
+{% block topbar_icon %}bar-chart-line-fill{% endblock %}
+{% block topbar_title %}Visualizations{% endblock %}
+
+{% block extra_css %}
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+    .viz-filter-bar {
+        background: #fff;
+        border: 1px solid var(--border-color);
+        border-radius: 12px;
+        padding: 14px 20px;
+        margin-bottom: 20px;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        flex-wrap: wrap;
+    }
+    .viz-filter-bar label { font-size:12px; font-weight:600; color:var(--text-muted); white-space:nowrap; }
+    .viz-filter-bar select {
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        padding: 6px 12px;
+        font-size: 13px;
+        color: var(--text-main);
+        background: #fafafa;
+        min-width: 180px;
+    }
+    .viz-filter-bar .export-group { margin-left: auto; display:flex; gap:8px; flex-wrap:wrap; }
+
+    /* Severity nav cards */
+    .sev-nav-row { display:grid; grid-template-columns:repeat(6,1fr); gap:12px; margin-bottom:20px; }
+    .sev-nav-card {
+        background: #fff;
+        border: 1px solid var(--border-color);
+        border-radius: 12px;
+        padding: 16px 14px;
+        text-align: center;
+        cursor: pointer;
+        transition: transform .15s, box-shadow .15s, border-color .15s;
+        user-select: none;
+    }
+    .sev-nav-card:hover { transform:translateY(-2px); box-shadow:0 4px 14px rgba(0,0,0,.1); }
+    .sev-nav-card.active { border-width:2px; }
+    .sev-nav-card .sev-num { font-size:28px; font-weight:800; line-height:1; }
+    .sev-nav-card .sev-lbl { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.5px; color:var(--text-muted); margin-top:4px; }
+
+    .sev-nav-card.sev-critical .sev-num { color:var(--sev-critical); }
+    .sev-nav-card.sev-critical.active { border-color:var(--sev-critical); background:rgba(239,68,68,.04); }
+    .sev-nav-card.sev-high    .sev-num { color:var(--sev-high); }
+    .sev-nav-card.sev-high.active    { border-color:var(--sev-high); background:rgba(249,115,22,.04); }
+    .sev-nav-card.sev-medium  .sev-num { color:#ca8a04; }
+    .sev-nav-card.sev-medium.active  { border-color:#ca8a04; background:rgba(234,179,8,.04); }
+    .sev-nav-card.sev-low     .sev-num { color:var(--sev-low); }
+    .sev-nav-card.sev-low.active     { border-color:var(--sev-low); background:rgba(59,130,246,.04); }
+    .sev-nav-card.sev-info    .sev-num { color:var(--sev-info); }
+    .sev-nav-card.sev-info.active    { border-color:var(--sev-info); background:rgba(107,114,128,.04); }
+    .sev-nav-card.sev-risk    .sev-num { color:var(--accent); }
+    .sev-nav-card.sev-risk.active    { border-color:var(--accent); background:rgba(124,58,237,.04); }
+    .sev-nav-card.sev-risk .sev-lbl  { color:var(--accent); }
+
+    /* Charts row */
+    .charts-row { display:grid; grid-template-columns:280px 1fr 1fr; gap:16px; margin-bottom:20px; }
+    .chart-card { background:#fff; border:1px solid var(--border-color); border-radius:12px; overflow:hidden; }
+    .chart-card-hdr { padding:12px 16px; border-bottom:1px solid var(--border-color); font-size:13px; font-weight:700; color:var(--text-main); display:flex; align-items:center; gap:8px; }
+    .chart-card-hdr i { color:var(--accent); }
+    .chart-card-body { padding:16px; }
+
+    /* Findings panel */
+    #findingsPanel { margin-top:20px; }
+    .findings-panel-hdr {
+        background:linear-gradient(90deg,#0d0d1a 0%,#1a1a30 100%);
+        padding:12px 18px;
+        display:flex; align-items:center; gap:12px;
+        border-radius:12px 12px 0 0;
+    }
+    .findings-panel-hdr .fph-title { color:#fff; font-weight:700; font-size:14px; flex:1; }
+    .findings-panel-hdr .fph-badge { background:rgba(124,58,237,.4); color:var(--accent-light); font-size:12px; font-weight:700; padding:2px 10px; border-radius:20px; }
+    .findings-panel-body { background:#fff; border:1px solid var(--border-color); border-top:none; border-radius:0 0 12px 12px; padding:16px; max-height:440px; overflow-y:auto; }
+
+    /* Reports table */
+    .rpt-table-wrap { background:#fff; border:1px solid var(--border-color); border-radius:12px; overflow:hidden; margin-bottom:20px; }
+
+    @media (max-width:1100px) {
+        .charts-row { grid-template-columns:1fr 1fr; }
+        .charts-row .chart-card:first-child { grid-column:1/-1; }
+        .sev-nav-row { grid-template-columns:repeat(3,1fr); }
+    }
+    @media (max-width:700px) {
+        .charts-row { grid-template-columns:1fr; }
+        .sev-nav-row { grid-template-columns:repeat(2,1fr); }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="wb-page-header">
+    <h1><i class="bi bi-bar-chart-line-fill"></i> Visualizations</h1>
+    <p>Graphical analysis of all stored scan reports — no re-scan needed.</p>
+</div>
+
+<!-- Filter bar -->
+<div class="viz-filter-bar">
+    <label>Domain</label>
+    <select id="domainSelect" onchange="applyFilters()">
+        <option value="">All Domains</option>
+    </select>
+
+    <label>Report</label>
+    <select id="reportSelect" onchange="applyFilters()">
+        <option value="">All Reports</option>
+    </select>
+
+    <div class="export-group">
+        <button class="btn-wb btn-wb-sm btn-wb-outline" onclick="exportReport('csv')"><i class="bi bi-filetype-csv"></i> CSV</button>
+        <button class="btn-wb btn-wb-sm btn-wb-outline" onclick="exportReport('json')"><i class="bi bi-filetype-json"></i> JSON</button>
+        <button class="btn-wb btn-wb-sm btn-wb-outline" onclick="exportReport('html')"><i class="bi bi-filetype-html"></i> HTML</button>
+    </div>
+</div>
+
+<!-- Severity navigation -->
+<div class="sev-nav-row">
+    <div class="sev-nav-card sev-critical" onclick="filterBySeverity('critical')" id="card-critical">
+        <div class="sev-num" id="cnt-critical">0</div>
+        <div class="sev-lbl">Critical</div>
+    </div>
+    <div class="sev-nav-card sev-high" onclick="filterBySeverity('high')" id="card-high">
+        <div class="sev-num" id="cnt-high">0</div>
+        <div class="sev-lbl">High</div>
+    </div>
+    <div class="sev-nav-card sev-medium" onclick="filterBySeverity('medium')" id="card-medium">
+        <div class="sev-num" id="cnt-medium">0</div>
+        <div class="sev-lbl">Medium</div>
+    </div>
+    <div class="sev-nav-card sev-low" onclick="filterBySeverity('low')" id="card-low">
+        <div class="sev-num" id="cnt-low">0</div>
+        <div class="sev-lbl">Low</div>
+    </div>
+    <div class="sev-nav-card sev-info" onclick="filterBySeverity('info')" id="card-info">
+        <div class="sev-num" id="cnt-info">0</div>
+        <div class="sev-lbl">Info</div>
+    </div>
+    <div class="sev-nav-card sev-risk" id="card-risk" style="cursor:default;">
+        <div class="sev-num" id="cnt-risk">0</div>
+        <div class="sev-lbl">Risk Score</div>
+    </div>
+</div>
+
+<!-- Charts row -->
+<div class="charts-row">
+    <!-- Severity doughnut -->
+    <div class="chart-card">
+        <div class="chart-card-hdr"><i class="bi bi-pie-chart-fill"></i> Severity Breakdown</div>
+        <div class="chart-card-body" style="display:flex;align-items:center;justify-content:center;">
+            <canvas id="chartSeverity" width="230" height="230"></canvas>
+        </div>
+    </div>
+
+    <!-- Module bar -->
+    <div class="chart-card">
+        <div class="chart-card-hdr"><i class="bi bi-bar-chart-steps"></i> Findings by Module</div>
+        <div class="chart-card-body" style="height:230px;">
+            <canvas id="chartModules"></canvas>
+        </div>
+    </div>
+
+    <!-- Risk timeline -->
+    <div class="chart-card">
+        <div class="chart-card-hdr"><i class="bi bi-graph-up-arrow"></i> Risk Score Timeline</div>
+        <div class="chart-card-body" style="height:230px;">
+            <canvas id="chartTimeline"></canvas>
+        </div>
+    </div>
+</div>
+
+<!-- Reports summary table -->
+<div class="rpt-table-wrap">
+    <div class="wb-card-header">
+        <h5><i class="bi bi-table"></i> Reports Summary</h5>
+        <span id="rptCount" style="font-size:12px;color:var(--text-muted);">Loading...</span>
+    </div>
+    <div style="overflow-x:auto;">
+        <table class="wb-table">
+            <thead>
+                <tr>
+                    <th>Report</th>
+                    <th>Target</th>
+                    <th>Profile</th>
+                    <th>Findings</th>
+                    <th>Critical</th>
+                    <th>High</th>
+                    <th>Medium</th>
+                    <th>Low</th>
+                    <th>Risk Score</th>
+                    <th>Date</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody id="reportsTableBody">
+                <tr><td colspan="11" style="text-align:center;padding:30px;color:var(--text-muted);">Loading...</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Findings panel (shown on severity-card click or "View" click) -->
+<div id="findingsPanel" style="display:none;">
+    <div class="findings-panel-hdr">
+        <div class="fph-title" id="fpTitle">Findings</div>
+        <span class="fph-badge" id="fpCount">0</span>
+        <button onclick="closeFindingsPanel()" style="background:transparent;border:none;color:rgba(255,255,255,.6);font-size:18px;cursor:pointer;padding:0 4px;">×</button>
+    </div>
+    <div class="findings-panel-body" id="fpBody">
+        <div class="empty-state"><i class="bi bi-shield-check"></i><p>No findings to display.</p></div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// ─── State ──────────────────────────────────────────────────────────────────
+let _allData        = null;   // full API response
+let _activeSeverity = null;
+let _activeReport   = null;   // currently selected report name for findings panel
+let _chartSev     = null;
+let _chartMod     = null;
+let _chartTime    = null;
+
+const SEV_COLORS = {
+    critical: '#ef4444',
+    high:     '#f97316',
+    medium:   '#eab308',
+    low:      '#3b82f6',
+    info:     '#6b7280',
+};
+
+// ─── Bootstrap ──────────────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', loadVizData);
+
+async function loadVizData() {
+    try {
+        const domain = document.getElementById('domainSelect').value;
+        const url    = '/api/visualizations' + (domain ? `?domain=${encodeURIComponent(domain)}` : '');
+        const resp   = await fetch(url);
+        _allData     = await resp.json();
+
+        // Populate domain select (only on first load)
+        const ds = document.getElementById('domainSelect');
+        if (ds.options.length <= 1 && _allData.domains) {
+            _allData.domains.forEach(d => {
+                const opt = new Option(d, d);
+                ds.appendChild(opt);
+            });
+        }
+
+        // Populate report select
+        const rs = document.getElementById('reportSelect');
+        const prevRpt = rs.value;
+        while (rs.options.length > 1) rs.remove(1);
+        (_allData.reports || []).forEach(r => {
+            rs.appendChild(new Option(r.target || r.name, r.name));
+        });
+        if (prevRpt) rs.value = prevRpt;
+
+        updateSeverityCards();
+        updateCharts();
+        updateReportsTable();
+
+    } catch (e) {
+        console.error('loadVizData error:', e);
+    }
+}
+
+function applyFilters() {
+    _activeSeverity = null;
+    document.querySelectorAll('.sev-nav-card').forEach(c => c.classList.remove('active'));
+    loadVizData();
+}
+
+// ─── Severity nav cards ──────────────────────────────────────────────────────
+function updateSeverityCards() {
+    const rptFilter = document.getElementById('reportSelect').value;
+    let totals;
+
+    if (rptFilter) {
+        const rpt = (_allData.reports || []).find(r => r.name === rptFilter);
+        totals = rpt ? rpt.severity_counts : {critical:0,high:0,medium:0,low:0,info:0};
+    } else {
+        totals = _allData.totals || {critical:0,high:0,medium:0,low:0,info:0};
+    }
+
+    ['critical','high','medium','low','info'].forEach(s => {
+        document.getElementById(`cnt-${s}`).textContent = totals[s] || 0;
+    });
+
+    const weights = {critical:10, high:7, medium:5, low:2, info:1};
+    const risk = Object.entries(totals).reduce((sum,[s,c])=>(sum + (weights[s]||0)*c), 0);
+    document.getElementById('cnt-risk').textContent = risk;
+}
+
+function filterBySeverity(sev) {
+    const rptFilter = document.getElementById('reportSelect').value;
+
+    // Toggle off if same
+    if (_activeSeverity === sev) {
+        _activeSeverity = null;
+        document.getElementById(`card-${sev}`).classList.remove('active');
+        closeFindingsPanel();
+        return;
+    }
+    _activeSeverity = sev;
+    document.querySelectorAll('.sev-nav-card').forEach(c => c.classList.remove('active'));
+    document.getElementById(`card-${sev}`).classList.add('active');
+
+    // If a specific report is selected, show findings for it filtered by severity
+    // Otherwise pick the first report
+    const reportName = rptFilter || (_allData.reports && _allData.reports[0] ? _allData.reports[0].name : null);
+    if (reportName) loadFindingsPanel(reportName, sev);
+}
+
+// ─── Charts ──────────────────────────────────────────────────────────────────
+function updateCharts() {
+    const rptFilter = document.getElementById('reportSelect').value;
+    let reports = _allData.reports || [];
+    if (rptFilter) reports = reports.filter(r => r.name === rptFilter);
+
+    // --- Severity doughnut ---
+    const aggSev = {critical:0,high:0,medium:0,low:0,info:0};
+    reports.forEach(r => Object.keys(aggSev).forEach(s => { aggSev[s] += (r.severity_counts[s]||0); }));
+
+    const sevLabels = Object.keys(aggSev).map(s => s[0].toUpperCase()+s.slice(1));
+    const sevValues = Object.values(aggSev);
+    const sevColors = Object.keys(aggSev).map(s => SEV_COLORS[s]);
+
+    if (_chartSev) _chartSev.destroy();
+    _chartSev = new Chart(document.getElementById('chartSeverity'), {
+        type: 'doughnut',
+        data: { labels: sevLabels, datasets: [{ data: sevValues, backgroundColor: sevColors, borderWidth: 2 }] },
+        options: {
+            cutout: '65%',
+            plugins: { legend: { position: 'bottom', labels: { font: { size: 11 }, padding: 10 } } },
+            maintainAspectRatio: true,
+        }
+    });
+
+    // --- Module bar (top 12) ---
+    const aggMod = {};
+    reports.forEach(r => {
+        Object.entries(r.module_counts || {}).forEach(([m,c]) => { aggMod[m] = (aggMod[m]||0)+c; });
+    });
+    const sortedMods = Object.entries(aggMod).sort((a,b)=>b[1]-a[1]).slice(0,12);
+    const modLabels = sortedMods.map(([m])=>m.replace(/_/g,' '));
+    const modValues = sortedMods.map(([,c])=>c);
+
+    if (_chartMod) _chartMod.destroy();
+    _chartMod = new Chart(document.getElementById('chartModules'), {
+        type: 'bar',
+        data: {
+            labels: modLabels,
+            datasets: [{ label: 'Findings', data: modValues,
+                backgroundColor: 'rgba(124,58,237,.7)', borderColor: '#7c3aed', borderWidth: 1,
+                borderRadius: 4 }]
+        },
+        options: {
+            indexAxis: 'y',
+            plugins: { legend: { display: false } },
+            scales: {
+                x: { grid: { color: '#f0f2f8' }, ticks: { font: { size: 11 } } },
+                y: { grid: { display: false }, ticks: { font: { size: 11 } } }
+            },
+            maintainAspectRatio: false,
+        }
+    });
+
+    // --- Risk timeline ---
+    const sorted = [...(reports)].sort((a,b) => new Date(a.start_time) - new Date(b.start_time));
+    const tlLabels = sorted.map(r => {
+        const d = new Date(r.start_time);
+        return isNaN(d) ? r.name.slice(0,16) : d.toLocaleDateString('en-GB',{day:'2-digit',month:'short'});
+    });
+    const tlRisk = sorted.map(r => r.risk_score || 0);
+
+    if (_chartTime) _chartTime.destroy();
+    _chartTime = new Chart(document.getElementById('chartTimeline'), {
+        type: 'line',
+        data: {
+            labels: tlLabels,
+            datasets: [{ label: 'Risk Score', data: tlRisk,
+                borderColor: '#7c3aed', backgroundColor: 'rgba(124,58,237,.1)',
+                fill: true, tension: 0.35, pointRadius: 4, pointBackgroundColor: '#7c3aed' }]
+        },
+        options: {
+            plugins: { legend: { display: false } },
+            scales: {
+                x: { grid: { color: '#f0f2f8' }, ticks: { font: { size: 11 } } },
+                y: { grid: { color: '#f0f2f8' }, ticks: { font: { size: 11 } }, beginAtZero: true }
+            },
+            maintainAspectRatio: false,
+        }
+    });
+}
+
+// ─── Reports table ───────────────────────────────────────────────────────────
+function updateReportsTable() {
+    const tbody    = document.getElementById('reportsTableBody');
+    const rptCount = document.getElementById('rptCount');
+    const reports  = _allData.reports || [];
+    const rptFilter = document.getElementById('reportSelect').value;
+    const toShow   = rptFilter ? reports.filter(r => r.name === rptFilter) : reports;
+
+    rptCount.textContent = `${toShow.length} report${toShow.length !== 1 ? 's' : ''}`;
+
+    if (!toShow.length) {
+        tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;padding:40px;color:var(--text-muted);">No reports found. Run a scan first.</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = toShow.map(r => {
+        const sc = r.severity_counts || {};
+        const dt = r.start_time ? new Date(r.start_time).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}) : '—';
+        return `<tr>
+            <td style="font-size:12px;color:var(--text-muted);max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${r.name}">${r.name}</td>
+            <td><b style="font-size:13px;">${r.target||'—'}</b></td>
+            <td><span class="sev-badge sev-info">${r.profile||'—'}</span></td>
+            <td><b>${r.findings_count||0}</b></td>
+            <td><span style="color:var(--sev-critical);font-weight:700">${sc.critical||0}</span></td>
+            <td><span style="color:var(--sev-high);font-weight:700">${sc.high||0}</span></td>
+            <td><span style="color:#ca8a04;font-weight:700">${sc.medium||0}</span></td>
+            <td><span style="color:var(--sev-low);font-weight:700">${sc.low||0}</span></td>
+            <td><span style="color:var(--accent);font-weight:700">${r.risk_score||0}</span></td>
+            <td style="font-size:12px;color:var(--text-muted);">${dt}</td>
+            <td>
+                <button class="btn-wb btn-wb-sm" onclick="loadFindingsPanel('${r.name}', null)">
+                    <i class="bi bi-list-ul"></i> View
+                </button>
+            </td>
+        </tr>`;
+    }).join('');
+}
+
+// ─── Findings panel ──────────────────────────────────────────────────────────
+async function loadFindingsPanel(reportName, severity) {
+    _activeReport = reportName;
+    const panel = document.getElementById('findingsPanel');
+    const fpTitle = document.getElementById('fpTitle');
+    const fpCount = document.getElementById('fpCount');
+    const fpBody  = document.getElementById('fpBody');
+
+    panel.style.display = 'block';
+    fpBody.innerHTML     = '<div style="padding:20px;text-align:center;color:var(--text-muted);">Loading findings…</div>';
+    fpTitle.textContent  = severity
+        ? `${severity.toUpperCase()} Findings — ${reportName}`
+        : `All Findings — ${reportName}`;
+
+    const url = `/api/visualizations/${encodeURIComponent(reportName)}/findings`
+              + (severity && severity !== 'all' ? `?severity=${severity}` : '');
+
+    try {
+        const resp = await fetch(url);
+        const data = await resp.json();
+        fpCount.textContent = data.count || 0;
+        renderFindingsPanel(data.findings || []);
+    } catch (e) {
+        fpBody.innerHTML = `<div class="wb-alert wb-alert-danger">Error loading findings: ${e.message}</div>`;
+    }
+
+    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function renderFindingsPanel(findings) {
+    const fpBody = document.getElementById('fpBody');
+    if (!findings.length) {
+        fpBody.innerHTML = '<div class="empty-state"><i class="bi bi-shield-check"></i><p>No findings for this filter.</p></div>';
+        return;
+    }
+
+    const sevIcon = {critical:'🔴', high:'🟠', medium:'🟡', low:'🔵', info:'ℹ️'};
+    const sevOrder = ['critical','high','medium','low','info'];
+    const sorted = [...findings].sort((a,b) =>
+        sevOrder.indexOf(a.severity?.toLowerCase()) - sevOrder.indexOf(b.severity?.toLowerCase())
+    );
+
+    fpBody.innerHTML = sorted.map(f => {
+        const s    = (f.severity || 'info').toLowerCase();
+        const col  = SEV_COLORS[s] || '#6b7280';
+        const icon = sevIcon[s] || '•';
+        const mod  = f.module ? `<span style="font-size:11px;color:var(--text-muted);background:#f0f2f8;padding:1px 6px;border-radius:4px;margin-left:6px;">${f.module.replace(/_/g,' ')}</span>` : '';
+        const desc = (f.description || '').slice(0, 200);
+        return `<div class="finding-item ${s}">
+            <div class="finding-icon">${icon}</div>
+            <div style="flex:1;min-width:0;">
+                <div class="finding-title">
+                    <span class="sev-badge sev-${s}" style="margin-right:6px;">${s}</span>
+                    ${f.title || '—'}${mod}
+                </div>
+                ${desc ? `<div class="finding-desc">${desc}</div>` : ''}
+            </div>
+        </div>`;
+    }).join('');
+}
+
+function closeFindingsPanel() {
+    document.getElementById('findingsPanel').style.display = 'none';
+    _activeReport = null;
+    _activeSeverity = null;
+    document.querySelectorAll('.sev-nav-card').forEach(c => c.classList.remove('active'));
+}
+
+// ─── Export ──────────────────────────────────────────────────────────────────
+function exportReport(fmt) {
+    const rptSelect = document.getElementById('reportSelect').value;
+    const reportName = rptSelect || (_allData && _allData.reports && _allData.reports[0] ? _allData.reports[0].name : null);
+    if (!reportName) { alert('Please select a specific report to export.'); return; }
+    window.open(`/api/visualizations/${encodeURIComponent(reportName)}/export/${fmt}`, '_blank');
+}
+</script>
+{% endblock %}
