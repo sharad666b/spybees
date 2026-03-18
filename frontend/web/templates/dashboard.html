@@ -128,6 +128,47 @@
     </div>
 </div>
 
+<!-- ── SCAN DASHBOARD PANEL ────────────────────────────────── -->
+<div class="wb-card mb-4" id="scanDashboardPanel">
+    <div class="wb-card-header">
+        <h5><i class="bi bi-activity"></i> Scan Dashboard</h5>
+        <button onclick="stopAllScans()" class="btn-wb btn-wb-sm"
+                style="background:linear-gradient(135deg,#dc2626,#991b1b);border:none;">
+            <i class="bi bi-stop-fill"></i> Stop All Scans
+        </button>
+    </div>
+    <div class="wb-card-body">
+        <div class="row g-3 text-center">
+            <div class="col-6 col-md-3">
+                <div style="font-size:32px;font-weight:800;color:#eab308;" id="dash-running">0</div>
+                <div style="font-size:11px;color:var(--text-muted);font-weight:600;text-transform:uppercase;letter-spacing:.4px;">Running</div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div style="font-size:32px;font-weight:800;color:#a78bfa;" id="dash-queued">0</div>
+                <div style="font-size:11px;color:var(--text-muted);font-weight:600;text-transform:uppercase;letter-spacing:.4px;">Queued</div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div style="font-size:32px;font-weight:800;color:#22c55e;" id="dash-completed">0</div>
+                <div style="font-size:11px;color:var(--text-muted);font-weight:600;text-transform:uppercase;letter-spacing:.4px;">Completed</div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div style="font-size:32px;font-weight:800;color:#ef4444;" id="dash-failed">0</div>
+                <div style="font-size:11px;color:var(--text-muted);font-weight:600;text-transform:uppercase;letter-spacing:.4px;">Failed</div>
+            </div>
+        </div>
+        <div id="currentScanInfo" style="display:none;margin-top:14px;padding:10px 14px;
+             background:#f8f9fc;border-radius:8px;border:1px solid var(--border-color);font-size:13px;">
+            <i class="bi bi-hourglass-split" style="color:#eab308;"></i>
+            <span style="color:var(--text-muted);margin:0 6px 0 4px;">Current scan:</span>
+            <strong id="currentScanTarget" style="color:var(--text-main);"></strong>
+            <span id="stopAllBanner" style="display:none;margin-left:12px;padding:2px 8px;
+                  background:rgba(239,68,68,.12);color:#dc2626;border-radius:4px;font-size:11px;font-weight:700;">
+                STOP ALL ACTIVE
+            </span>
+        </div>
+    </div>
+</div>
+
 <!-- ── CHARTS ROW ──────────────────────────────────────────── -->
 <div class="row g-3 mb-4" id="chartsRow" style="display:none;">
     <div class="col-12 col-lg-5">
@@ -199,6 +240,8 @@
                                     <i class="bi bi-hourglass-split"></i> Running
                                 {% elif scan.status == 'completed' %}
                                     <i class="bi bi-check-circle-fill"></i> Completed
+                                {% elif scan.status == 'stopped' %}
+                                    <i class="bi bi-stop-circle-fill"></i> Stopped
                                 {% else %}
                                     <i class="bi bi-x-circle-fill"></i> Failed
                                 {% endif %}
@@ -311,6 +354,24 @@
             </a>
         </div>
         {% endif %}
+    </div>
+</div>
+
+<!-- ── FILE UPLOAD HISTORY ──────────────────────────────────── -->
+<div class="wb-card mt-4" id="fileHistoryCard">
+    <div class="wb-card-header">
+        <h5><i class="bi bi-folder2-open"></i> File Upload History</h5>
+        <button onclick="loadFileHistory()" class="btn-wb btn-wb-sm btn-wb-outline">
+            <i class="bi bi-arrow-clockwise"></i> Refresh
+        </button>
+    </div>
+    <div class="wb-card-body p-0">
+        <div id="fileHistoryContent">
+            <div class="empty-state" style="padding:40px 20px;">
+                <i class="bi bi-folder2" style="font-size:36px;opacity:.3;"></i>
+                <p>No files uploaded yet. Use Bulk Upload to upload a .txt file.</p>
+            </div>
+        </div>
     </div>
 </div>
 
@@ -860,6 +921,182 @@ async function syncDashboard() {
 
 // Run immediately on every page load — no Jinja2, always fresh from API
 syncDashboard();
+
+// ── Scan Dashboard stats ─────────────────────────────────────
+async function loadScanDashboardStats() {
+    try {
+        const r = await fetch('/api/dashboard-stats');
+        const d = await r.json();
+        if (!d.success) return;
+        document.getElementById('dash-running').textContent   = d.running   || 0;
+        document.getElementById('dash-queued').textContent    = d.queued    || 0;
+        document.getElementById('dash-completed').textContent = d.completed || 0;
+        document.getElementById('dash-failed').textContent    = d.failed    || 0;
+
+        const info = document.getElementById('currentScanInfo');
+        if (d.current_scan) {
+            document.getElementById('currentScanTarget').textContent = d.current_scan.target;
+            info.style.display = '';
+        } else {
+            info.style.display = 'none';
+        }
+        const banner = document.getElementById('stopAllBanner');
+        if (banner) banner.style.display = d.stop_all_active ? '' : 'none';
+    } catch(e) {}
+}
+
+// Refresh scan dashboard stats periodically
+loadScanDashboardStats();
+setInterval(loadScanDashboardStats, 5000);
+
+// ── File Upload History ──────────────────────────────────────
+function statusBadgeHtml(status, done, total) {
+    const map = {
+        running:   ['status-running',   'hourglass-split',   'Running'],
+        queued:    ['sev-info',          'clock',             'Queued'],
+        waiting:   ['sev-info',          'clock',             'Queued'],
+        completed: ['status-completed',  'check-circle-fill', 'Completed'],
+        failed:    ['status-failed',     'x-circle-fill',     'Failed'],
+        stopped:   ['status-stopped',    'stop-circle-fill',  'Stopped'],
+    };
+    const [cls, icon, label] = map[status] || ['sev-info', 'question-circle', status];
+    // Show progress counter for running jobs: "Running (1/3)"
+    const progress = (status === 'running' && total > 0)
+        ? ` (${done}/${total})`
+        : '';
+    return `<span class="sev-badge ${cls}"><i class="bi bi-${icon}"></i> ${label}${progress}</span>`;
+}
+
+async function loadFileHistory() {
+    try {
+        const r = await fetch('/api/file-history');
+        const d = await r.json();
+        if (!d.success) return;
+        const container = document.getElementById('fileHistoryContent');
+        if (!d.history || d.history.length === 0) {
+            container.innerHTML = `<div class="empty-state" style="padding:40px 20px;">
+                <i class="bi bi-folder2" style="font-size:36px;opacity:.3;"></i>
+                <p>No files uploaded yet. Use Bulk Upload to upload a .txt file.</p>
+            </div>`;
+            return;
+        }
+        let rows = d.history.map(h => {
+            const ts = h.upload_time ? h.upload_time.replace('T', ' ').slice(0, 16) : 'N/A';
+            const isRunning = h.status === 'running';
+            return `<tr>
+                <td>
+                    <div style="font-weight:600;color:var(--text-main);">
+                        <i class="bi bi-file-text" style="color:var(--accent);"></i> ${escHtml(h.filename)}
+                    </div>
+                    <div style="font-size:11px;color:var(--text-muted);">
+                        ${h.targets_count || 0} target(s) &bull; ID: ${escHtml(h.bulk_id || '')}
+                    </div>
+                </td>
+                <td style="font-size:12px;color:var(--text-muted);">${escHtml(ts)}</td>
+                <td>${statusBadgeHtml(h.status, h.done, h.total)}</td>
+                <td style="font-size:12px;color:var(--text-muted);">${escHtml(h.duration || '—')}</td>
+                <td style="white-space:nowrap;">
+                    ${isRunning && h.bulk_id ? `
+                    <button onclick="addToQueue('${escHtml(h.bulk_id)}')"
+                            class="btn-wb btn-wb-sm"
+                            style="background:linear-gradient(135deg,#16a34a,#15803d);margin-right:4px;"
+                            title="Add another file to this running queue">
+                        <i class="bi bi-plus-lg"></i> Add File
+                    </button>` : ''}
+                    ${h.bulk_id ? `<a href="/tool-export?bulk_id=${encodeURIComponent(h.bulk_id)}"
+                        class="btn-wb btn-wb-sm btn-wb-outline" title="Export CSV for this file">
+                        <i class="bi bi-file-earmark-spreadsheet"></i> Export
+                    </a>` : ''}
+                </td>
+            </tr>`;
+        }).join('');
+        container.innerHTML = `<div style="overflow-x:auto;">
+            <table class="wb-table">
+                <thead><tr>
+                    <th>File Name</th>
+                    <th>Upload Time</th>
+                    <th>Status</th>
+                    <th>Duration</th>
+                    <th>Actions</th>
+                </tr></thead>
+                <tbody>${rows}</tbody>
+            </table>
+        </div>`;
+    } catch(e) { console.error('loadFileHistory:', e); }
+}
+loadFileHistory();
+setInterval(loadFileHistory, 10000);
+
+// ── Add File to Existing Queue ────────────────────────────────
+function addToQueue(bulkId) {
+    // Create a hidden file input and trigger it
+    let inp = document.getElementById('_addToQueueInput');
+    if (!inp) {
+        inp = document.createElement('input');
+        inp.type = 'file';
+        inp.id   = '_addToQueueInput';
+        inp.accept = '.txt,text/plain';
+        inp.style.display = 'none';
+        document.body.appendChild(inp);
+    }
+    // Remove previous listener to avoid double-fire
+    inp.onchange = null;
+    inp.value = '';
+    inp.onchange = async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const text = await file.text();
+        const seen = new Set();
+        const targets = text.split(/[\r\n,;|]+/)
+            .map(l => l.trim().split('#')[0].trim())
+            .filter(l => l.length > 0)
+            .map(l => l.replace(/^https?:\/\//i, '').split('/')[0].trim().toLowerCase())
+            .filter(l => l && l !== 'localhost' && !seen.has(l) && seen.add(l));
+
+        if (!targets.length) {
+            showToast('No valid targets found in file', 'error');
+            return;
+        }
+
+        try {
+            const r = await fetch(`/api/bulk-scan/${bulkId}/add-targets`, {
+                method:  'POST',
+                headers: {'Content-Type': 'application/json'},
+                body:    JSON.stringify({ targets, original_filename: file.name }),
+            });
+            const d = await r.json();
+            if (!d.success) {
+                showToast('Error: ' + (d.error || 'Unknown'), 'error');
+                return;
+            }
+            showToast(`Added ${d.added} target(s) to queue${d.skipped ? ` (${d.skipped} skipped as duplicates)` : ''}`, 'success');
+            loadFileHistory();
+        } catch(err) {
+            showToast('Network error: ' + err.message, 'error');
+        }
+    };
+    inp.click();
+}
+
+// ── Handle "all_scans_stopped" socket event on dashboard ──────
+socket.on('all_scans_stopped', (data) => {
+    loadScanDashboardStats();
+    loadFileHistory();
+    // Update all "Running" status badges to "Stopped"
+    document.querySelectorAll('.status-running').forEach(el => {
+        if (el.id && el.id.startsWith('row-status-')) {
+            el.className = 'sev-badge status-stopped';
+            el.innerHTML = '<i class="bi bi-stop-circle-fill"></i> Stopped';
+        }
+        if (el.id && el.id.startsWith('status-badge-')) {
+            el.className = 'sev-badge status-stopped';
+            el.innerHTML = '<i class="bi bi-stop-circle-fill"></i> Stopped by User';
+        }
+    });
+    // Hide all stop buttons on live scan cards
+    document.querySelectorAll('[id^="stop-btn-"]').forEach(btn => btn.style.display = 'none');
+    refreshGlobalStats();
+});
 
 // ── Executive charts ─────────────────────────────────────────
 async function initCharts() {

@@ -1,7 +1,7 @@
 """
 openvas_scan.py — OpenVAS/GVM vulnerability scanner integration
-Tool: hexavault-openvas Docker container (immauss/openvas) running on port 9392
-Library: python-gvm (pip install python-gvm)
+Tool: gvmd running locally via Unix socket /run/gvm/gvmd.sock
+Library: python-gvm==21.10.0 (pip install python-gvm==21.10.0)
 """
 import os
 import socket
@@ -14,38 +14,9 @@ from core.scanner_engine import ScannerEngine
 
 MODULE_NAME = 'openvas_scan'
 
-OPENVAS_PORT = int(os.getenv('OPENVAS_PORT', '9390'))  # gvmd GMP port (9392 is the HTTP web UI)
+OPENVAS_SOCK = os.getenv('OPENVAS_SOCK', '/run/gvm/gvmd.sock')
 OPENVAS_USER = os.getenv('OPENVAS_USER', 'admin')
-OPENVAS_PASS = os.getenv('OPENVAS_PASS', 'change_me_openvas_password')
-
-
-def _get_openvas_host() -> str:
-    """
-    Return the OpenVAS host address.
-    Preference order:
-      1. OPENVAS_HOST env var (explicit override)
-      2. hexavault-openvas container IP via Docker SDK
-      3. 127.0.0.1 fallback (if port is published)
-    """
-    explicit = os.getenv('OPENVAS_HOST', '')
-    if explicit:
-        return explicit
-    # Try Docker SDK to get the container's IP on its network
-    try:
-        import docker as _docker
-        client = _docker.from_env()
-        container = client.containers.get('hexavault-openvas')
-        nets = container.attrs.get('NetworkSettings', {}).get('Networks', {})
-        for net_data in nets.values():
-            ip = net_data.get('IPAddress', '')
-            if ip:
-                return ip
-    except Exception:
-        pass
-    return '127.0.0.1'
-
-
-OPENVAS_HOST = _get_openvas_host()
+OPENVAS_PASS = os.getenv('OPENVAS_PASS', 'admin123')
 
 # CVSS → WebBox severity mapping
 def _cvss_to_severity(cvss: float) -> str:
@@ -59,7 +30,7 @@ def _cvss_to_severity(cvss: float) -> str:
 def run(target: str, engine: ScannerEngine, logger: WebBoxLogger, config: Dict) -> List[Dict]:
     """
     Launch an OpenVAS scan on the target and return parsed findings.
-    Connects to the local hexavault-openvas container on port 9392.
+    Connects to local gvmd via Unix socket /run/gvm/gvmd.sock.
     """
     findings: List[Dict] = []
     parsed = urlparse(target if '://' in target else 'https://' + target)
@@ -72,27 +43,26 @@ def run(target: str, engine: ScannerEngine, logger: WebBoxLogger, config: Dict) 
     except socket.gaierror:
         host_ip = host  # fallback: try as-is
 
-    logger.info(f'[openvas] Connecting to GVM at {OPENVAS_HOST}:{OPENVAS_PORT}')
-
-    # Check if container is reachable
-    if not _is_port_open(OPENVAS_HOST, OPENVAS_PORT):
-        logger.warning(f'[openvas] GVM not reachable at {OPENVAS_HOST}:{OPENVAS_PORT}. '
-                       'Ensure hexavault-openvas container is running.')
+    # Check if gvmd Unix socket exists
+    if not os.path.exists(OPENVAS_SOCK):
+        logger.warning(f'[openvas] gvmd socket not found at {OPENVAS_SOCK}. '
+                       'Ensure gvmd service is running: systemctl start gvmd')
         return findings
 
+    logger.info(f'[openvas] Connecting to GVM via Unix socket {OPENVAS_SOCK}')
+
     try:
-        from gvm.connections import TLSConnection
-        from gvm.protocols.gmp import Gmpv224  # Use v224 directly — gvmd 22.7 is GMP 22.x compatible
+        from gvm.connections import UnixSocketConnection
+        from gvm.protocols.gmp import Gmpv214
         from gvm.transforms import EtreeTransform
-        import xml.etree.ElementTree as ET
     except ImportError:
-        logger.error('[openvas] python-gvm not installed. Run: pip install python-gvm==22.7.0')
+        logger.error('[openvas] python-gvm not installed. Run: pip install python-gvm==21.10.0')
         return findings
 
     try:
-        connection = TLSConnection(hostname=OPENVAS_HOST, port=OPENVAS_PORT)
+        connection = UnixSocketConnection(path=OPENVAS_SOCK)
         transform  = EtreeTransform()
-        gmp = Gmpv224(connection=connection, transform=transform)
+        gmp = Gmpv214(connection=connection, transform=transform)
         gmp.connect()
 
         try:

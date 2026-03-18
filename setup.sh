@@ -84,24 +84,19 @@ source venv/bin/activate
 
 info "Installing Python packages..."
 pip install -q --upgrade pip
+
+# Install from requirements.txt first
+if [ -f "requirements.txt" ]; then
+    pip install -q -r requirements.txt 2>/dev/null || true
+fi
+
+# Install extra packages referenced in modules
 pip install -q \
-    flask \
-    flask-socketio \
-    python-socketio \
-    eventlet \
-    requests \
-    beautifulsoup4 \
-    lxml \
-    python-dotenv \
-    validators \
-    rich \
-    click \
-    pyyaml \
+    "python-gvm==21.10.0" \
     dirsearch \
     googlesearch-python \
-    python-gvm \
-    docker \
-    weasyprint \
+    loguru \
+    aiohttp \
     apscheduler \
     2>/dev/null || true
 
@@ -193,11 +188,36 @@ else
     fi
 fi
 
-# ── Step 11: Firewall ─────────────────────────────────────────
+# ── Step 11: Auto-create .env if missing ──────────────────────
+info "Checking .env configuration..."
+ROOT_ENV="$SCRIPT_DIR/.env"
+FRONTEND_ENV="$FRONTEND_DIR/.env"
+
+if [ ! -f "$ROOT_ENV" ]; then
+    cp "$SCRIPT_DIR/.env.example" "$ROOT_ENV" 2>/dev/null || true
+    warn ".env not found — created from .env.example. Review it before running."
+else
+    ok ".env already exists"
+fi
+
+if [ ! -f "$FRONTEND_ENV" ]; then
+    # Create minimal frontend .env
+    cat > "$FRONTEND_ENV" << 'EOF'
+PATH=/root/go/bin:/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/snap/bin
+OPENVAS_SOCK=/run/gvm/gvmd.sock
+OPENVAS_USER=admin
+OPENVAS_PASS=admin123
+FLASK_ENV=production
+FLASK_DEBUG=0
+EOF
+    ok "frontend/.env created"
+fi
+
+# ── Step 12: Firewall ─────────────────────────────────────────
 info "Opening port 5000 in firewall..."
 ufw allow 5000 2>/dev/null && ok "Port 5000 opened" || true
 
-# ── Step 12: Verify all tools ─────────────────────────────────
+# ── Step 13: Verify all tools ─────────────────────────────────
 echo ""
 echo "=============================================="
 echo "   Tool Verification"
@@ -217,7 +237,7 @@ tools=(
     "gau:$GO_TOOLS_BIN/gau --version"
     "waybackurls:$GO_TOOLS_BIN/waybackurls"
     "trufflehog:trufflehog --version"
-    "amass:amass version"
+    "amass:amass -version"
     "wpscan:wpscan --version"
     "dirsearch:python3 -m dirsearch --version"
     "SecretFinder:/opt/SecretFinder/SecretFinder.py"

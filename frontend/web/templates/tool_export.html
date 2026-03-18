@@ -1,0 +1,335 @@
+{% extends "base.html" %}
+{% block title %}Tool Export - WebBox{% endblock %}
+
+{% block content %}
+<style>
+.tool-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    padding: 18px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    transition: box-shadow .2s;
+}
+.tool-card:hover { box-shadow: 0 4px 18px rgba(124,58,237,.13); }
+.tool-badge { font-size: 11px; padding: 3px 9px; border-radius: 20px; font-weight: 600; }
+.badge-findings { background: rgba(124,58,237,.12); color: var(--accent); }
+.badge-targets  { background: rgba(59,130,246,.1);  color: #3b82f6; }
+.export-btn {
+    background: var(--accent); color: #fff; border: none;
+    border-radius: 7px; padding: 7px 16px; font-size: 13px;
+    font-weight: 600; cursor: pointer; text-decoration: none;
+    display: inline-flex; align-items: center; gap: 6px;
+    transition: opacity .2s;
+}
+.export-btn:hover { opacity: .85; color: #fff; }
+.export-btn-outline {
+    background: transparent; color: var(--accent);
+    border: 1.5px solid var(--accent); border-radius: 7px;
+    padding: 7px 16px; font-size: 13px; font-weight: 600;
+    cursor: pointer; text-decoration: none;
+    display: inline-flex; align-items: center; gap: 6px;
+    transition: all .2s;
+}
+.export-btn-outline:hover { background: var(--accent); color: #fff; }
+.stat-box {
+    background: var(--card-bg); border: 1px solid var(--border-color);
+    border-radius: 10px; padding: 18px 24px; text-align: center;
+}
+.stat-box .num { font-size: 2rem; font-weight: 700; color: var(--accent); }
+.stat-box .lbl { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+.tool-name {
+    font-weight: 700; font-size: 15px; color: var(--text-main);
+    text-transform: capitalize;
+}
+.tool-icon { font-size: 22px; color: var(--accent); width: 32px; }
+#searchBox {
+    background: var(--card-bg); border: 1px solid var(--border-color);
+    border-radius: 8px; padding: 9px 14px; font-size: 14px;
+    color: var(--text-main); width: 280px; outline: none;
+}
+#searchBox:focus { border-color: var(--accent); }
+</style>
+
+<div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-bottom:24px;">
+    <div>
+        <h1 style="margin:0; font-size:1.6rem; font-weight:800;">
+            <i class="bi bi-file-earmark-spreadsheet" style="color:var(--accent);"></i> Tool-wise Export
+        </h1>
+        <p style="margin:4px 0 0; color:var(--text-muted); font-size:13px;">
+            Download CSV results per security tool — across all scanned targets.
+        </p>
+    </div>
+    <a href="/api/export/all-tools-csv" class="export-btn" style="font-size:14px; padding:10px 20px;">
+        <i class="bi bi-download"></i> Export All Tools (Combined CSV)
+    </a>
+</div>
+
+<!-- Stopped / incomplete scans resume panel -->
+<div id="resumePanel" style="display:none;margin-bottom:22px;background:rgba(234,179,8,.04);
+     border:1px solid rgba(234,179,8,.25);border-radius:10px;padding:14px 18px;">
+    <div style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;
+                letter-spacing:.6px;margin-bottom:10px;">
+        <i class="bi bi-play-circle" style="color:#eab308;"></i> Stopped / Incomplete Scans — Resume
+    </div>
+    <div id="resumeList" style="display:flex;flex-direction:column;gap:8px;"></div>
+</div>
+
+<!-- Stats -->
+<div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:14px; margin-bottom:28px;">
+    <div class="stat-box">
+        <div class="num" id="statTools">{{ tools|length }}</div>
+        <div class="lbl">Tools with Results</div>
+    </div>
+    <div class="stat-box">
+        <div class="num" id="statFindings">{{ total_findings }}</div>
+        <div class="lbl">Total Findings</div>
+    </div>
+    <div class="stat-box">
+        <div class="num" id="statTargets">{{ total_targets }}</div>
+        <div class="lbl">Unique Targets Scanned</div>
+    </div>
+</div>
+
+<!-- Filter by scan file (bulk job) -->
+<div style="background:var(--card-bg);border:1px solid var(--border-color);border-radius:10px;
+            padding:14px 18px;margin-bottom:18px;">
+    <div style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;
+                letter-spacing:.6px;margin-bottom:8px;">
+        <i class="bi bi-funnel" style="color:var(--accent);"></i> Filter by Scan File
+        <span style="font-size:10px;font-weight:400;color:var(--text-muted);margin-left:6px;">
+            — select a file to export only its results (CSV named after the file)
+        </span>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <select id="bulkJobSelect" onchange="handleBulkJobSelect()"
+            style="background:var(--bg-main);border:1px solid var(--border-color);border-radius:7px;
+                   padding:7px 12px;font-size:13px;color:var(--text-main);cursor:pointer;min-width:260px;">
+            <option value="">All files (combined)</option>
+        </select>
+        <span id="bulkJobFilename" style="font-size:12px;color:#a78bfa;font-weight:600;"></span>
+        <button id="clearFilterBtn" onclick="clearFileFilter()" style="display:none;font-size:11px;
+            padding:4px 10px;background:transparent;color:#ef4444;border:1px solid rgba(239,68,68,.3);
+            border-radius:5px;cursor:pointer;">✕ Show all</button>
+    </div>
+</div>
+
+<!-- Search + refresh -->
+<div style="display:flex; align-items:center; gap:12px; margin-bottom:18px;">
+    <input id="searchBox" type="text" placeholder="&#128269; Search tool..." oninput="filterTools()">
+    <button class="export-btn-outline" onclick="loadTools()">
+        <i class="bi bi-arrow-clockwise"></i> Refresh
+    </button>
+</div>
+
+<!-- Tool grid -->
+<div id="toolGrid" style="display:flex; flex-direction:column; gap:10px;">
+    <div style="color:var(--text-muted); font-size:13px;">Loading tool data…</div>
+</div>
+
+<script>
+const TOOL_ICONS = {
+    nmap_scan:        'bi-diagram-3',
+    nuclei:           'bi-lightning-charge',
+    nikto:            'bi-shield-exclamation',
+    dirsearch:        'bi-folder2-open',
+    directory_enum:   'bi-folder2-open',
+    sqlmap:           'bi-database-exclamation',
+    dalfox:           'bi-code-slash',
+    wpscan:           'bi-wordpress',
+    cloud_exposure:   'bi-cloud-slash',
+    js_analysis:      'bi-filetype-js',
+    info_disclosure:  'bi-eye',
+    security_headers: 'bi-shield-lock',
+    subdomain_enum:   'bi-globe',
+    port_scan:        'bi-router',
+    ssl_tls:          'bi-lock',
+    cors_check:       'bi-arrow-left-right',
+    idor_scan:        'bi-person-lock',
+    xss_scan:         'bi-bug',
+    ssrf_scan:        'bi-diagram-2',
+    openvas_scan:     'bi-virus2',
+    trufflehog:       'bi-key',
+};
+
+const SEV_COLORS = {
+    critical: '#ef4444',
+    high:     '#f97316',
+    medium:   '#eab308',
+    low:      '#3b82f6',
+    info:     '#6b7280',
+};
+
+let _allTools  = [];
+let _bulkJobs  = [];
+let _activeBid = '';   // currently selected bulk job id
+
+async function loadBulkJobs() {
+    try {
+        const res  = await fetch('/api/bulk-scans');
+        const data = await res.json();
+        if (!data.success) return;
+        _bulkJobs = (data.bulk_jobs || [])
+            .filter(j => j.original_filename)
+            .sort((a, b) => (b.started || '').localeCompare(a.started || ''));
+        const sel = document.getElementById('bulkJobSelect');
+        while (sel.options.length > 1) sel.remove(1);
+        _bulkJobs.forEach(j => {
+            const opt = document.createElement('option');
+            opt.value = j.id;
+            const icon = j.status === 'completed' ? '✓' : j.status === 'running' ? '⏳' : j.status === 'stopped' ? '■' : '○';
+            opt.textContent = `${icon}  ${j.original_filename}  (${j.total || 0} targets)`;
+            sel.appendChild(opt);
+        });
+        renderResumePanel(_bulkJobs);
+    } catch(e) { /* ignore */ }
+}
+
+function handleBulkJobSelect() {
+    _activeBid = document.getElementById('bulkJobSelect').value;
+    const job  = _bulkJobs.find(j => j.id === _activeBid);
+    const lbl  = document.getElementById('bulkJobFilename');
+    const clr  = document.getElementById('clearFilterBtn');
+    if (job && _activeBid) {
+        const stem = job.original_filename.replace(/\.[^.]+$/, '');
+        lbl.textContent = `CSV will be named:  {tool}_${stem}.csv`;
+        clr.style.display = '';
+    } else {
+        lbl.textContent = '';
+        clr.style.display = 'none';
+    }
+    loadTools();
+}
+
+function clearFileFilter() {
+    document.getElementById('bulkJobSelect').value = '';
+    _activeBid = '';
+    document.getElementById('bulkJobFilename').textContent = '';
+    document.getElementById('clearFilterBtn').style.display = 'none';
+    loadTools();
+}
+
+async function loadTools() {
+    const grid = document.getElementById('toolGrid');
+    grid.innerHTML = '<div style="color:var(--text-muted);font-size:13px;">Loading…</div>';
+    const url = _activeBid
+        ? `/api/export/tools?bulk_id=${encodeURIComponent(_activeBid)}`
+        : '/api/export/tools';
+    try {
+        const res  = await fetch(url);
+        const data = await res.json();
+        if (!data.success) { grid.innerHTML = '<div style="color:#ef4444;">Failed to load tools.</div>'; return; }
+        _allTools = data.tools;
+        renderTools(_allTools);
+    } catch(e) {
+        grid.innerHTML = `<div style="color:#ef4444;">Error: ${e.message}</div>`;
+    }
+}
+
+function renderTools(tools) {
+    const grid = document.getElementById('toolGrid');
+    if (!tools.length) {
+        grid.innerHTML = '<div style="color:var(--text-muted);font-size:13px;">No findings found for this selection.</div>';
+        return;
+    }
+    grid.innerHTML = tools.map(t => {
+        const icon  = TOOL_ICONS[t.module] || 'bi-tools';
+        const label = t.module.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+        const csvUrl = _activeBid
+            ? `/api/export/tool-csv/${t.module}?bulk_id=${encodeURIComponent(_activeBid)}`
+            : `/api/export/tool-csv/${t.module}`;
+        return `
+        <div class="tool-card" data-module="${t.module}">
+            <div style="display:flex; align-items:center; gap:14px; flex:1;">
+                <i class="bi ${icon} tool-icon"></i>
+                <div>
+                    <div class="tool-name">${label}</div>
+                    <div style="margin-top:4px; display:flex; gap:8px; flex-wrap:wrap;">
+                        <span class="tool-badge badge-findings">
+                            <i class="bi bi-exclamation-triangle-fill"></i> ${t.findings} finding${t.findings!==1?'s':''}
+                        </span>
+                        <span class="tool-badge badge-targets">
+                            <i class="bi bi-bullseye"></i> ${t.targets} target${t.targets!==1?'s':''}
+                        </span>
+                    </div>
+                </div>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                <a href="${csvUrl}" class="export-btn" download>
+                    <i class="bi bi-filetype-csv"></i> Export CSV
+                </a>
+            </div>
+        </div>`;
+    }).join('');
+}
+
+function filterTools() {
+    const q = document.getElementById('searchBox').value.toLowerCase().trim();
+    const filtered = q ? _allTools.filter(t => t.module.includes(q) || t.module.replace(/_/g,' ').includes(q)) : _allTools;
+    renderTools(filtered);
+}
+
+async function renderResumePanel(jobs) {
+    const panel = document.getElementById('resumePanel');
+    const list  = document.getElementById('resumeList');
+    // Only show stopped jobs that still have remaining targets (done < total)
+    const stoppedJobs = jobs.filter(j => j.status === 'stopped' && (j.done || 0) < (j.total || 0));
+    if (!stoppedJobs.length) { panel.style.display = 'none'; return; }
+    panel.style.display = '';
+    list.innerHTML = stoppedJobs.map(j => {
+        const remaining = (j.total || 0) - (j.done || 0);
+        const pct = j.total > 0 ? Math.round(j.done / j.total * 100) : 0;
+        const fname = j.original_filename || j.id;
+        return `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+                    padding:8px 12px;background:var(--card-bg);border:1px solid var(--border-color);
+                    border-radius:8px;border-left:3px solid #6b7280;">
+            <div style="flex:1;min-width:0;">
+                <div style="font-size:12px;font-weight:700;color:var(--text-main);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                    <i class="bi bi-stop-circle-fill" style="color:#6b7280;"></i> ${escHtml(fname)}
+                </div>
+                <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">
+                    ${j.done || 0} / ${j.total || 0} scanned — <strong style="color:#eab308;">${remaining} remaining (${100-pct}%)</strong>
+                </div>
+            </div>
+            <button onclick="resumeFromExport('${j.id}', this)"
+                style="font-size:12px;padding:5px 14px;background:rgba(234,179,8,.15);color:#eab308;
+                       border:1px solid rgba(234,179,8,.3);border-radius:7px;cursor:pointer;font-weight:700;
+                       white-space:nowrap;flex-shrink:0;">
+                <i class="bi bi-play-fill"></i> Resume ${remaining} targets
+            </button>
+        </div>`;
+    }).join('');
+}
+
+async function resumeFromExport(bulkId, btn) {
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Resuming…'; }
+    try {
+        const res  = await fetch(`/api/bulk-scan/${bulkId}/resume`, { method: 'POST' });
+        const data = await res.json();
+        if (!data.success) {
+            alert('Resume failed: ' + (data.error || 'Unknown error'));
+            if (btn) { btn.disabled = false; btn.innerHTML = '<i class="bi bi-play-fill"></i> Resume'; }
+            return;
+        }
+        if (btn) btn.closest('div[style*="border-left"]').innerHTML =
+            `<span style="color:#22c55e;font-size:12px;font-weight:700;">
+                <i class="bi bi-check-circle-fill"></i> Queued — ${data.remaining} targets resuming on server
+             </span>`;
+    } catch(err) {
+        alert('Error: ' + err.message);
+        if (btn) { btn.disabled = false; }
+    }
+}
+
+function escHtml(str) {
+    return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+loadBulkJobs().then(() => loadTools());
+
+</script>
+{% endblock %}

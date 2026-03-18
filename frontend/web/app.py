@@ -9,10 +9,20 @@ import io
 import json
 import re
 import threading
+import queue as _stdlib_queue
 import hashlib
 import hmac
 import urllib.request
 from datetime import datetime
+
+# ── Ensure all security tool binaries are in PATH ─────────────────────────────
+_TOOL_PATHS = ['/root/go/bin', '/usr/local/go/bin', '/usr/local/bin',
+               '/usr/bin', '/bin', '/usr/sbin', '/sbin', '/snap/bin']
+_current_path = os.environ.get('PATH', '')
+for _p in _TOOL_PATHS:
+    if _p not in _current_path:
+        _current_path = _p + os.pathsep + _current_path
+os.environ['PATH'] = _current_path
 
 # ── Scan-command detection regexes (module-level, used in api_ai_chat) ────────
 #
@@ -76,6 +86,56 @@ active_scans = {}
 scan_history = []
 stop_events  = {}   # scan_id -> threading.Event  (set to stop a scan)
 MAX_LOG_LINES = 200  # max log lines stored per scan
+
+# Bulk scan state
+bulk_jobs = {}  # bulk_id -> { targets, done, total, errors, status, scan_ids }
+
+# Cache of already-scanned hosts (built once at startup, updated as scans complete)
+_scanned_hosts_cache = set()
+_scanned_hosts_lock  = threading.Lock()
+
+def _build_scanned_cache():
+    """Populate _scanned_hosts_cache from all report.json files on disk."""
+    global _scanned_hosts_cache
+    base = Path(__file__).parent.parent / 'reports'
+    if not base.exists():
+        return
+    hosts = set()
+    for entry in base.iterdir():
+        jf = entry / 'report.json'
+        if not jf.exists():
+            continue
+        try:
+            with open(jf) as f:
+                rdata = json.load(f)
+            t = rdata.get('target', '')
+            host = t.replace('https://', '').replace('http://', '').rstrip('/').split('/')[0]
+            if host:
+                hosts.add(host)
+        except Exception:
+            pass
+    with _scanned_hosts_lock:
+        _scanned_hosts_cache = hosts
+    print(f'[CACHE] Built scanned-hosts cache: {len(hosts)} hosts')
+
+def _cache_add_host(target):
+    """Add a newly-completed target to the cache."""
+    host = str(target).replace('https://', '').replace('http://', '').rstrip('/').split('/')[0]
+    if host:
+        with _scanned_hosts_lock:
+            _scanned_hosts_cache.add(host)
+
+# Stop-all flag and file upload history
+_stop_all_active = False           # True after "Stop All Scans" pressed
+file_upload_history = []           # [{filename, upload_time, bulk_id, targets_count, status, duration}]
+
+# ── File-level queue ────────────────────────────────────────────────────────
+# Files are processed one at a time (sequential). Within each file up to
+# batch_size (default 100) scans run concurrently (sliding window).
+_file_queue        = _stdlib_queue.Queue()  # bulk_ids waiting to run
+_file_queue_list   = []                     # ordered list for UI (same items as queue)
+_current_file_bulk = None                   # bulk_id of the currently active file
+_file_queue_lock   = threading.Lock()       # guards _current_file_bulk & _file_queue_list
 
 
 class WebLogger(WebBoxLogger):
@@ -167,7 +227,7 @@ class WebLogger(WebBoxLogger):
 def index():
     return render_template('dashboard.html',
                            active_scans=active_scans,
-                           scan_history=scan_history[-20:])
+                           scan_history=scan_history[-2000:])
 
 
 @app.route('/scan/new')
@@ -177,6 +237,8 @@ def new_scan():
 
 @app.route('/api/scan/start', methods=['POST'])
 def start_scan():
+    global _stop_all_active
+    _stop_all_active = False  # Explicit user action resets the stop-all flag
     try:
         data = request.json
         target = data.get('target')
@@ -299,8 +361,10 @@ def run_scan_background(scan_id, target, profile, modules, idor_config=None, sto
             tp_count  = results.get('true_positive_count', 0)
             un_count  = results.get('unverified_count', 0)
 
+            # Don't overwrite 'stopped' status set by stop_scan route
+            _final_status = 'stopped' if (stop_event and stop_event.is_set()) else 'completed'
             active_scans[scan_id].update({
-                'status':               'completed',
+                'status':               _final_status,
                 'end_time':             datetime.now().isoformat(),
                 'findings_count':       fc,
                 'exploited_count':      exploited,
@@ -310,6 +374,9 @@ def run_scan_background(scan_id, target, profile, modules, idor_config=None, sto
                 'report_dir':           rdir,
                 'pentest_report':       pentest_rpt,
             })
+
+            # Update scanned-hosts cache so future skip_existing checks are instant
+            _cache_add_host(active_scans[scan_id].get('target', ''))
 
             socketio.emit('scan_completed', {
                 'scan_id':              scan_id,
@@ -397,12 +464,767 @@ def stop_scan(scan_id):
     return jsonify({'success': False, 'error': 'Scan not found or already finished'}), 404
 
 
+# ── File-queue helpers ──────────────────────────────────────────────────────
+
+def _emit_file_queue_update():
+    """Broadcast current file-queue state to all WebSocket clients."""
+    pending = []
+    for bid in list(_file_queue_list):
+        job = bulk_jobs.get(bid, {})
+        pending.append({
+            'bulk_id':       bid,
+            'filename':      job.get('original_filename', 'unknown'),
+            'targets_count': job.get('total', 0),
+            'status':        'queued',
+        })
+    current_info = None
+    if _current_file_bulk and _current_file_bulk in bulk_jobs:
+        job = bulk_jobs[_current_file_bulk]
+        current_info = {
+            'bulk_id':       _current_file_bulk,
+            'filename':      job.get('original_filename', 'unknown'),
+            'targets_count': job.get('total', 0),
+            'done':          job.get('done', 0),
+            'status':        job.get('status', 'running'),
+        }
+    socketio.emit('file_queue_update', {'current': current_info, 'pending': pending})
+
+
+def _start_bulk_job(bulk_id):
+    """
+    Launch a ThreadPoolExecutor for the bulk job.
+    Up to batch_size (default 100) scans run concurrently; when one finishes
+    the next target starts automatically — true sliding-window parallelism.
+    """
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    job         = bulk_jobs[bulk_id]
+    targets     = job['targets']
+    profile     = job['profile']
+    modules     = job['modules']
+    idor_config = job['idor_config']
+    batch_size  = job['batch_size']          # e.g. 100
+    stop_evt    = stop_events[bulk_id]
+    total       = len(targets)
+
+    # Guard: skip zero-target jobs immediately
+    if total == 0:
+        print(f"[BULK] {bulk_id} — zero targets, marking completed and advancing queue")
+        job['status'] = 'completed'
+        _save_bulk_jobs()
+        _advance_file_queue(bulk_id)
+        return
+
+    job['status'] = 'running'
+
+    fh_entry   = next((e for e in file_upload_history if e.get('bulk_id') == bulk_id), None)
+    _start_iso = fh_entry['start_time'] if fh_entry else datetime.now().isoformat()
+    if fh_entry:
+        fh_entry['status'] = 'running'
+
+    queue_items = job['queue_items']
+    socketio.emit('queue_update', {'bulk_id': bulk_id, 'items': queue_items})
+    _emit_file_queue_update()
+
+    print(f"[BULK] {bulk_id} — starting {total} targets, {batch_size} concurrent workers")
+
+    # ── Single-target worker (runs inside the thread pool) ─────────────
+    def _run_one(target, b_id, item_idx):
+        if stop_evt.is_set():
+            bulk_jobs[b_id]['queue_items'][item_idx]['status'] = 'stopped'
+            socketio.emit('queue_update', {'bulk_id': b_id,
+                                           'items': bulk_jobs[b_id]['queue_items']})
+            return
+
+        bulk_jobs[b_id]['queue_items'][item_idx]['status'] = 'running'
+        socketio.emit('queue_update', {'bulk_id': b_id, 'items': bulk_jobs[b_id]['queue_items']})
+
+        try:
+            is_valid, normalized = utils.validate_url(target)
+            if not is_valid:
+                print(f"[BULK] INVALID target skipped: {target}")
+                bulk_jobs[b_id]['errors'].append(f"{target}: invalid URL — skipped")
+                bulk_jobs[b_id]['queue_items'][item_idx]['status'] = 'failed'
+                return
+
+            # Unique scan_id: include thread-id to guarantee uniqueness across parallel calls
+            scan_id = f"scan_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}_{threading.get_ident() % 100000}"
+            print(f"[BULK] → Starting scan #{item_idx+1}/{total}: {normalized}  (scan_id={scan_id})")
+
+            scan_info = {
+                'id': scan_id, 'target': normalized, 'profile': profile,
+                'status': 'running', 'start_time': datetime.now().isoformat(),
+                'findings_count': 0, 'modules': modules or None,
+                'findings': [], 'log': [],
+                'idor_mode': idor_config.get('idor_mode', 'passive'),
+                'bulk_id': b_id,
+            }
+            active_scans[scan_id] = scan_info
+            scan_history.append(scan_info)
+            bulk_jobs[b_id]['scan_ids'].append(scan_id)
+            bulk_jobs[b_id]['queue_items'][item_idx]['scan_id'] = scan_id
+
+            socketio.emit('bulk_progress', {
+                'bulk_id': b_id,
+                'done':    bulk_jobs[b_id]['done'],
+                'total':   total,
+                'target':  normalized,
+                'scan_id': scan_id,
+            })
+
+            s_evt = threading.Event()
+            stop_events[scan_id] = s_evt
+
+            run_scan_background(scan_id, normalized, profile, modules, idor_config, s_evt)
+
+            final = active_scans.get(scan_id, {}).get('status', 'completed')
+            final = final if final in ('completed', 'failed', 'stopped') else 'completed'
+            bulk_jobs[b_id]['queue_items'][item_idx]['status'] = final
+            print(f"[BULK] ✓ Finished scan #{item_idx+1}/{total}: {normalized}  status={final}")
+
+        except Exception as exc:
+            bulk_jobs[b_id]['errors'].append(f"{target}: {exc} — skipped")
+            bulk_jobs[b_id]['queue_items'][item_idx]['status'] = 'failed'
+            print(f"[BULK] ✗ Error scan #{item_idx+1}/{total}: {target}  err={exc}")
+
+        finally:
+            bulk_jobs[b_id]['done'] += 1
+            socketio.emit('queue_update', {'bulk_id': b_id,
+                                           'items': bulk_jobs[b_id]['queue_items']})
+            if _current_file_bulk == b_id:
+                _emit_file_queue_update()
+
+    # ── add-targets endpoint support ───────────────────────────────────
+    # Store a callable so the add-targets route can inject new targets.
+    # We use a shared executor reference set once the pool is live.
+    _executor_ref = [None]
+
+    def _dispatch_new(new_target, item_idx):
+        ex = _executor_ref[0]
+        if ex and not stop_evt.is_set():
+            ex.submit(_run_one, new_target, bulk_id, item_idx)
+
+    job['_dispatch_new'] = _dispatch_new
+
+    # ── Main orchestration thread ──────────────────────────────────────
+    def _run_bulk():
+        with ThreadPoolExecutor(max_workers=batch_size) as executor:
+            _executor_ref[0] = executor
+            futures = {}
+            for idx, target in enumerate(targets):
+                if stop_evt.is_set():
+                    # Mark remaining waiting targets as stopped
+                    for qi in bulk_jobs[bulk_id]['queue_items']:
+                        if qi['status'] == 'waiting':
+                            qi['status'] = 'stopped'
+                    socketio.emit('queue_update', {'bulk_id': bulk_id,
+                                                   'items': bulk_jobs[bulk_id]['queue_items']})
+                    break
+                f = executor.submit(_run_one, target, bulk_id, idx)
+                futures[f] = idx
+
+            # Wait for all submitted futures (executor.__exit__ also does this,
+            # but we use as_completed to log completions in order)
+            for fut in as_completed(futures):
+                try:
+                    fut.result()
+                except Exception as exc:
+                    print(f"[BULK] Unhandled future exception: {exc}")
+
+            _executor_ref[0] = None  # pool is closed
+
+        # ── Job finalisation ──────────────────────────────────────────
+        final_status = 'stopped' if stop_evt.is_set() else 'completed'
+        bulk_jobs[bulk_id]['status'] = final_status
+        running_now = sum(1 for s in active_scans.values() if s.get('bulk_id') == bulk_id and s.get('status') == 'running')
+        print(f"[BULK] {bulk_id} — DONE  status={final_status}  done={bulk_jobs[bulk_id]['done']}/{total}  still-running={running_now}")
+
+        _end = datetime.now()
+        _dur = (_end - datetime.fromisoformat(_start_iso)).total_seconds()
+        if fh_entry:
+            fh_entry['status']   = final_status
+            fh_entry['end_time'] = _end.isoformat()
+            fh_entry['duration'] = f"{int(_dur // 60)}m {int(_dur % 60)}s"
+
+        socketio.emit('bulk_complete', {
+            'bulk_id': bulk_id,
+            'total':   total,
+            'errors':  bulk_jobs[bulk_id]['errors'],
+        })
+
+        _save_bulk_jobs()
+        _advance_file_queue(bulk_id)   # pass own id so the guard works correctly
+
+    threading.Thread(target=_run_bulk, daemon=True, name=f"bulk-{bulk_id}").start()
+
+
+def _advance_file_queue(finished_bulk_id):
+    """Called when bulk job `finished_bulk_id` finishes.
+    Starts the next queued file, but ONLY if _current_file_bulk still points to us.
+
+    Race-condition guard
+    --------------------
+    Without the ownership check, this sequence causes two files to run at once:
+
+      Thread-A (_advance for file1):  lock → queue empty → _current = None  → release
+      Thread-B (_enqueue file2):      lock → _current is None → _current = file2 → release → start file2
+      Thread-C (_enqueue file3):      lock → _current is None  ← stale write from Thread-A!
+                                      → _current = file3 → release → start file3
+                                      *** file2 AND file3 both running ***
+
+    Fix: inside the lock we bail out if _current_file_bulk is no longer our id.
+    """
+    global _current_file_bulk
+    next_id    = None
+    should_act = False
+
+    with _file_queue_lock:
+        print(f"[QUEUE] _advance called by {finished_bulk_id} | CURRENT={_current_file_bulk} | QUEUE={list(_file_queue_list)}")
+
+        # Guard: only act if we are still the registered current file.
+        # If _enqueue_file already claimed the slot for a new file, leave it alone.
+        if _current_file_bulk != finished_bulk_id:
+            print(f"[QUEUE] _advance SKIPPED — current is already {_current_file_bulk}, not us ({finished_bulk_id})")
+            return
+
+        should_act = True
+        # Pop next, skipping duplicates of already-completed/stopped jobs
+        while not _file_queue.empty():
+            candidate = _file_queue.get()
+            if candidate in _file_queue_list:
+                _file_queue_list.remove(candidate)
+            job_status = bulk_jobs.get(candidate, {}).get('status', '')
+            if job_status in ('completed', 'stopped', 'failed'):
+                print(f"[QUEUE] Skipping already-{job_status} duplicate: {candidate}")
+                continue
+            job_total = bulk_jobs.get(candidate, {}).get('total', -1)
+            if job_total == 0:
+                bulk_jobs[candidate]['status'] = 'completed'
+                _save_bulk_jobs()
+                print(f"[QUEUE] Skipping zero-target job: {candidate}")
+                continue
+            next_id = candidate
+            break
+        if next_id:
+            _current_file_bulk = next_id          # hand off ownership
+            print(f"[QUEUE] Handing off to next file: {next_id}")
+        else:
+            _current_file_bulk = None             # nobody waiting — go idle
+            print(f"[QUEUE] Queue empty — going idle")
+
+    # Heavy work (socketio + thread creation) happens OUTSIDE the lock
+    if should_act:
+        _emit_file_queue_update()
+        if next_id:
+            _start_bulk_job(next_id)
+
+
+def _enqueue_file(bulk_id):
+    """Start the bulk job immediately if the system is idle, otherwise queue it.
+
+    Invariant: _current_file_bulk is set to the running file's id for the entire
+    duration of that file's execution.  It is ONLY changed:
+      • here (when we claim an idle slot or queue the file)
+      • in _advance_file_queue (when ownership is handed to the next file)
+      • in stop_all_scans (emergency stop)
+
+    _start_bulk_job is NEVER called from anywhere else.
+    """
+    global _current_file_bulk
+    should_start = False
+
+    with _file_queue_lock:
+        print(f"[QUEUE] _enqueue {bulk_id} | CURRENT={_current_file_bulk} | QUEUE={list(_file_queue_list)}")
+
+        if _current_file_bulk is None:
+            # System is idle — claim the slot immediately
+            _current_file_bulk = bulk_id
+            should_start = True
+            print(f"[QUEUE] Slot free — starting {bulk_id} immediately")
+        else:
+            # Another file is running — add to the waiting list
+            _file_queue.put(bulk_id)
+            _file_queue_list.append(bulk_id)
+            bulk_jobs[bulk_id]['status'] = 'queued'
+            print(f"[QUEUE] {bulk_id} queued behind {_current_file_bulk} | pending={list(_file_queue_list)}")
+
+    # Heavy work OUTSIDE the lock — no risk of holding lock during socketio/thread calls
+    _emit_file_queue_update()
+    if should_start:
+        _start_bulk_job(bulk_id)
+
+
+@app.route('/api/bulk-scan/start', methods=['POST'])
+def start_bulk_scan():
+    """Accept a list of targets; queue the file and run with sliding-window concurrency."""
+    global _stop_all_active
+    _stop_all_active = False  # Explicit user action resets the stop-all flag
+    try:
+        data     = request.json
+        targets  = data.get('targets', [])
+        profile  = data.get('profile', 'standard')
+        modules  = data.get('modules', [])
+        skip_existing     = data.get('skip_existing', True)
+        original_filename = data.get('original_filename', '')
+        # Batch size: how many scans run concurrently (1–200, default 100)
+        batch_size = max(1, min(200, int(data.get('batch_size', 100))))
+        idor_config = {
+            'idor_mode':        data.get('idor_mode', 'passive'),
+            'idor_cookie_a':    data.get('idor_cookie_a', ''),
+            'idor_cookie_b':    data.get('idor_cookie_b', ''),
+            'idor_header_a':    data.get('idor_header_a', ''),
+            'idor_header_b':    data.get('idor_header_b', ''),
+            'owasp_categories': data.get('owasp_categories', []),
+            'owasp_payloads':   data.get('owasp_payloads', {}),
+            'auto_pentest':     data.get('auto_pentest', False),
+        }
+
+        if not targets:
+            return jsonify({'success': False, 'error': 'No targets provided'}), 400
+
+        # Deduplicate targets preserving order
+        seen = set()
+        targets = [t for t in targets if t and not (t in seen or seen.add(t))]
+
+        # If skip_existing: use in-memory cache (built at startup, O(1) lookup)
+        skipped = []
+        if skip_existing:
+            with _scanned_hosts_lock:
+                already_scanned = set(_scanned_hosts_cache)
+            filtered = []
+            for t in targets:
+                host = t.replace('https://', '').replace('http://', '').rstrip('/').split('/')[0]
+                if host in already_scanned:
+                    skipped.append(t)
+                else:
+                    filtered.append(t)
+            targets = filtered
+            # If ALL targets already scanned, return immediately with clear message
+            if not targets:
+                return jsonify({
+                    'success':  True,
+                    'bulk_id':  None,
+                    'total':    0,
+                    'skipped':  len(skipped),
+                    'all_skipped': True,
+                    'message':  f'All {len(skipped)} targets already scanned. Uncheck "Skip already-scanned" to re-scan.',
+                })
+
+        bulk_id = f"bulk_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}"
+
+        # Per-target queue items — used for live queue visualization
+        queue_items = [
+            {'index': i, 'target': t, 'status': 'waiting', 'scan_id': None}
+            for i, t in enumerate(targets)
+        ]
+
+        bulk_jobs[bulk_id] = {
+            'id':                bulk_id,
+            'targets':           targets,
+            'profile':           profile,
+            'modules':           modules,
+            'idor_config':       idor_config,
+            'total':             len(targets),
+            'done':              0,
+            'skipped':           skipped,
+            'errors':            [],
+            'scan_ids':          [],
+            'status':            'queued',   # will become 'running' when _start_bulk_job fires
+            'started':           datetime.now().isoformat(),
+            'original_filename': original_filename,
+            'queue_items':       queue_items,
+            'batch_size':        batch_size,
+        }
+
+        # Track in file upload history
+        _start_iso = datetime.now().isoformat()
+        fh_entry = {
+            'filename':      original_filename or 'manual_input',
+            'upload_time':   _start_iso,
+            'bulk_id':       bulk_id,
+            'targets_count': len(targets),
+            'status':        'queued',
+            'start_time':    _start_iso,
+            'end_time':      None,
+            'duration':      None,
+        }
+        file_upload_history.append(fh_entry)
+
+        stop_evt = threading.Event()
+        stop_events[bulk_id] = stop_evt
+
+        # Enqueue: starts immediately if idle, otherwise waits behind current file
+        _enqueue_file(bulk_id)
+        _save_bulk_jobs()
+
+        return jsonify({
+            'success':  True,
+            'bulk_id':  bulk_id,
+            'total':    len(targets),
+            'skipped':  len(skipped),
+            'queued':   bulk_jobs[bulk_id]['status'] == 'queued',
+        })
+
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+_JOB_INTERNAL_KEYS = {'_dispatch_new', '_extra_threads', 'idor_config'}
+
+def _serialise_job(job):
+    """Return a JSON-safe copy of a bulk job dict (drops callable/thread fields)."""
+    return {k: v for k, v in job.items() if k not in _JOB_INTERNAL_KEYS}
+
+
+@app.route('/api/bulk-scan/<bulk_id>/status')
+def bulk_scan_status(bulk_id):
+    job = bulk_jobs.get(bulk_id)
+    if not job:
+        return jsonify({'success': False, 'error': 'Bulk job not found'}), 404
+    return jsonify({'success': True, **_serialise_job(job)})
+
+
+@app.route('/api/bulk-scan/<bulk_id>/stop', methods=['POST'])
+def stop_bulk_scan(bulk_id):
+    if bulk_id in stop_events:
+        stop_events[bulk_id].set()
+        if bulk_id in bulk_jobs:
+            bulk_jobs[bulk_id]['status'] = 'stopped'
+        return jsonify({'success': True})
+    return jsonify({'success': False, 'error': 'Bulk job not found'}), 404
+
+
+@app.route('/api/bulk-scan/<bulk_id>/resume', methods=['POST'])
+def resume_bulk_scan(bulk_id):
+    """Create a new bulk job from the unfinished targets of a stopped/failed job."""
+    job = bulk_jobs.get(bulk_id)
+    if not job:
+        return jsonify({'success': False, 'error': 'Bulk job not found'}), 404
+    if job.get('status') not in ('stopped', 'failed', 'completed'):
+        return jsonify({'success': False, 'error': 'Job is still running — stop it first'}), 400
+
+    # Collect targets that did NOT finish successfully
+    queue_items = job.get('queue_items', [])
+    targets_all = job.get('targets', [])
+    done_statuses = {'completed', 'failed'}  # don't re-scan these
+
+    remaining = []
+    for qi in queue_items:
+        if qi.get('status') not in done_statuses:
+            t = targets_all[qi['index']] if qi['index'] < len(targets_all) else None
+            if t:
+                remaining.append(t)
+
+    if not remaining:
+        return jsonify({'success': False, 'error': 'No remaining targets — all done or failed'}), 400
+
+    # Create a new bulk job for the remaining targets
+    new_bulk_id = f"bulk_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}_resume"
+    orig_fname  = job.get('original_filename', '')
+    # Prefix filename with "resume_" so user can distinguish it
+    resume_fname = f"resume_{orig_fname}" if orig_fname else 'resume_scan.txt'
+
+    new_queue_items = [
+        {'index': i, 'target': t, 'status': 'waiting', 'scan_id': None}
+        for i, t in enumerate(remaining)
+    ]
+
+    bulk_jobs[new_bulk_id] = {
+        'id':                new_bulk_id,
+        'targets':           remaining,
+        'profile':           job.get('profile', 'standard'),
+        'modules':           job.get('modules', []),
+        'idor_config':       job.get('idor_config', {}),
+        'total':             len(remaining),
+        'done':              0,
+        'skipped':           [],
+        'errors':            [],
+        'scan_ids':          [],
+        'status':            'queued',
+        'started':           datetime.now().isoformat(),
+        'original_filename': resume_fname,
+        'resumed_from':      bulk_id,
+        'queue_items':       new_queue_items,
+        'batch_size':        job.get('batch_size', 100),
+    }
+
+    stop_evt = threading.Event()
+    stop_events[new_bulk_id] = stop_evt
+
+    _start_iso = datetime.now().isoformat()
+    file_upload_history.append({
+        'filename':      resume_fname,
+        'upload_time':   _start_iso,
+        'bulk_id':       new_bulk_id,
+        'targets_count': len(remaining),
+        'status':        'queued',
+        'start_time':    _start_iso,
+        'end_time':      None,
+        'duration':      None,
+    })
+
+    _enqueue_file(new_bulk_id)
+
+    return jsonify({
+        'success':       True,
+        'new_bulk_id':   new_bulk_id,
+        'resumed_from':  bulk_id,
+        'remaining':     len(remaining),
+        'original_total': job.get('total', 0),
+    })
+
+
+@app.route('/api/bulk-scan/<bulk_id>/add-targets', methods=['POST'])
+def bulk_scan_add_targets(bulk_id):
+    """Append more targets into an existing running queue."""
+    job = bulk_jobs.get(bulk_id)
+    if not job:
+        return jsonify({'success': False, 'error': 'Bulk job not found'}), 404
+    if job.get('status') not in ('running',):
+        return jsonify({'success': False, 'error': f"Job is {job.get('status')} — can only add to a running queue"}), 400
+
+    dispatch = job.get('_dispatch_new')
+    if not dispatch:
+        return jsonify({'success': False, 'error': 'Queue dispatcher not available'}), 500
+
+    data     = request.json or {}
+    new_targets       = data.get('targets', [])
+    added_filename    = data.get('original_filename', '')
+
+    if not new_targets:
+        return jsonify({'success': False, 'error': 'No targets provided'}), 400
+
+    # Deduplicate against already-queued targets
+    existing = {qi['target'] for qi in job.get('queue_items', [])}
+    added = []
+    skipped = []
+    for t in new_targets:
+        if not t:
+            continue
+        is_valid, normalized = utils.validate_url(t)
+        if not is_valid:
+            skipped.append(t)
+            continue
+        if normalized in existing:
+            skipped.append(t)
+            continue
+        existing.add(normalized)
+        added.append((t, normalized))
+
+    if not added:
+        return jsonify({'success': False, 'error': 'All targets already in queue or invalid'}), 400
+
+    # Append queue items and dispatch
+    for raw_t, normalized in added:
+        item_idx = len(job['queue_items'])
+        job['queue_items'].append({
+            'index':   item_idx,
+            'target':  normalized,
+            'status':  'waiting',
+            'scan_id': None,
+        })
+        job['total'] += 1
+        dispatch(normalized, item_idx)
+
+    # Record in file upload history
+    file_upload_history.append({
+        'filename':      added_filename or 'added_to_queue',
+        'upload_time':   datetime.now().isoformat(),
+        'bulk_id':       bulk_id,
+        'targets_count': len(added),
+        'status':        'running',
+        'start_time':    datetime.now().isoformat(),
+        'end_time':      None,
+        'duration':      None,
+    })
+
+    socketio.emit('queue_update', {'bulk_id': bulk_id, 'items': job['queue_items']})
+    return jsonify({'success': True, 'added': len(added), 'skipped': len(skipped)})
+
+
+@app.route('/api/bulk-scans')
+def list_bulk_scans():
+    return jsonify({'success': True, 'bulk_jobs': [_serialise_job(j) for j in bulk_jobs.values()]})
+
+
+@app.route('/api/file-queue')
+def get_file_queue():
+    """Return the current file-level queue state for polling fallback."""
+    pending = []
+    for bid in list(_file_queue_list):
+        job = bulk_jobs.get(bid, {})
+        pending.append({
+            'bulk_id':       bid,
+            'filename':      job.get('original_filename', 'unknown'),
+            'targets_count': job.get('total', 0),
+            'status':        'queued',
+        })
+    current_info = None
+    if _current_file_bulk and _current_file_bulk in bulk_jobs:
+        job = bulk_jobs[_current_file_bulk]
+        current_info = {
+            'bulk_id':       _current_file_bulk,
+            'filename':      job.get('original_filename', 'unknown'),
+            'targets_count': job.get('total', 0),
+            'done':          job.get('done', 0),
+            'status':        job.get('status', 'running'),
+        }
+    return jsonify({'success': True, 'current': current_info, 'pending': pending})
+
+
+# ---------------------------------------------------------------------------
+# Stop-all, dashboard stats, file upload history
+# ---------------------------------------------------------------------------
+
+@app.route('/api/scan/stop-all', methods=['POST'])
+def stop_all_scans():
+    """Stop every running and queued scan immediately."""
+    global _stop_all_active
+    _stop_all_active = True
+    stopped_count = 0
+
+    # Signal every known stop event (covers both scans and bulk jobs)
+    for evt in list(stop_events.values()):
+        evt.set()
+
+    # Mark all running scans as stopped
+    for scan in active_scans.values():
+        if scan.get('status') == 'running':
+            scan['status'] = 'stopped'
+            stopped_count += 1
+
+    # Mark all running/queued bulk jobs as stopped + their waiting queue items
+    for job in bulk_jobs.values():
+        if job.get('status') in ('running', 'queued'):
+            job['status'] = 'stopped'
+        for qi in job.get('queue_items', []):
+            if qi.get('status') == 'waiting':
+                qi['status'] = 'stopped'
+
+    # Clear the file-level queue
+    global _current_file_bulk
+    with _file_queue_lock:
+        while not _file_queue.empty():
+            try:
+                _file_queue.get_nowait()
+            except Exception:
+                pass
+        _file_queue_list.clear()
+        _current_file_bulk = None
+    _emit_file_queue_update()
+
+    # Update file upload history entries
+    for entry in file_upload_history:
+        if entry.get('status') in ('running', 'queued'):
+            entry['status'] = 'stopped'
+
+    socketio.emit('all_scans_stopped', {'stopped_count': stopped_count})
+    return jsonify({'success': True, 'stopped_count': stopped_count})
+
+
+@app.route('/api/scan/reset-stop', methods=['POST'])
+def reset_stop_all():
+    """Clear the stop-all flag so new scans can start."""
+    global _stop_all_active
+    _stop_all_active = False
+    return jsonify({'success': True})
+
+
+@app.route('/api/dashboard-stats')
+def dashboard_stats():
+    """Combined: live scan dashboard stats + aggregate report metrics."""
+    # ── Live scan counts ────────────────────────────────────────────────────
+    running   = sum(1 for s in active_scans.values() if s.get('status') == 'running')
+    completed = sum(1 for s in active_scans.values() if s.get('status') == 'completed')
+    failed    = sum(1 for s in active_scans.values() if s.get('status') == 'failed')
+    stopped   = sum(1 for s in active_scans.values() if s.get('status') == 'stopped')
+
+    # Count items still waiting in all active bulk queues
+    queued = 0
+    for job in bulk_jobs.values():
+        if job.get('status') == 'running':
+            queued += sum(1 for qi in job.get('queue_items', [])
+                          if qi.get('status') == 'waiting')
+
+    # First running scan (for "Current Scan" display)
+    current_scan = None
+    for scan in active_scans.values():
+        if scan.get('status') == 'running':
+            current_scan = {
+                'id':      scan['id'],
+                'target':  scan['target'],
+                'profile': scan.get('profile', ''),
+            }
+            break
+
+    # ── Aggregate finding metrics from disk reports ────────────────────────
+    reports = _load_all_reports()
+    total_findings = critical_count = fp_count = tp_count = un_count = 0
+    for rpt in reports:
+        for f in rpt.get('findings', []):
+            total_findings += 1
+            if f.get('severity', '').lower() == 'critical':
+                critical_count += 1
+            vs = f.get('validation_status', 'unverified')
+            if vs == 'false_positive':   fp_count += 1
+            elif vs == 'true_positive':  tp_count += 1
+            else:                        un_count += 1
+    for scan in active_scans.values():
+        if scan.get('status') == 'running':
+            fp_count += scan.get('false_positive_count', 0)
+            tp_count += scan.get('true_positive_count', 0)
+            un_count += scan.get('unverified_count', 0)
+
+    return jsonify({
+        'success':         True,
+        # Live dashboard fields
+        'running':         running,
+        'queued':          queued,
+        'completed':       completed,
+        'failed':          failed,
+        'stopped':         stopped,
+        'current_scan':    current_scan,
+        'stop_all_active': _stop_all_active,
+        # Legacy fields used by existing refreshGlobalStats()
+        'active_scans':    running,
+        'total_scans':     len(scan_history),
+        'total_findings':  total_findings,
+        'critical':        critical_count,
+        'false_positives': fp_count,
+        'true_positives':  tp_count,
+        'unverified':      un_count,
+    })
+
+
+@app.route('/api/file-history')
+def api_file_history():
+    """Return uploaded file history (most recent first, deduplicated by bulk_id)."""
+    seen_bulk = set()
+    deduped = []
+    for entry in reversed(file_upload_history):
+        bid = entry.get('bulk_id')
+        if bid and bid in seen_bulk:
+            continue
+        if bid:
+            seen_bulk.add(bid)
+        # Enrich with live bulk job progress
+        enriched = dict(entry)
+        if bid and bid in bulk_jobs:
+            job = bulk_jobs[bid]
+            enriched['done']  = job.get('done', 0)
+            enriched['total'] = job.get('total', entry.get('targets_count', 0))
+            # Sync status from live job
+            enriched['status'] = job.get('status', entry.get('status'))
+        deduped.append(enriched)
+    return jsonify({'success': True, 'history': deduped})
+
+
 @app.route('/api/scans')
 def get_scans():
     return jsonify({
         'success': True,
         'active_scans': list(active_scans.values()),
-        'scan_history': scan_history[-20:],
+        'scan_history': scan_history[-2000:],
     })
 
 
@@ -828,49 +1650,6 @@ def get_tools():
 # Dashboard stats (includes validation metrics)
 # ---------------------------------------------------------------------------
 
-@app.route('/api/dashboard-stats')
-def api_dashboard_stats():
-    """Aggregate scan + finding + validation metrics across all reports."""
-    reports = _load_all_reports()
-    total_findings  = 0
-    critical_count  = 0
-    fp_count        = 0
-    tp_count        = 0
-    un_count        = 0
-
-    for rpt in reports:
-        for f in rpt.get('findings', []):
-            total_findings += 1
-            if f.get('severity', '').lower() == 'critical':
-                critical_count += 1
-            vs = f.get('validation_status', 'unverified')
-            if vs == 'false_positive':
-                fp_count += 1
-            elif vs == 'true_positive':
-                tp_count += 1
-            else:
-                un_count += 1
-
-    # Also count from in-memory active scans (running scans not yet on disk)
-    for scan in active_scans.values():
-        if scan.get('status') == 'running':
-            fp_count += scan.get('false_positive_count', 0)
-            tp_count += scan.get('true_positive_count', 0)
-            un_count += scan.get('unverified_count', 0)
-
-    active_count   = sum(1 for s in active_scans.values() if s.get('status') == 'running')
-    total_scans    = len(scan_history)
-
-    return jsonify({
-        'success':         True,
-        'active_scans':    active_count,
-        'total_scans':     total_scans,
-        'total_findings':  total_findings,
-        'critical':        critical_count,
-        'false_positives': fp_count,
-        'true_positives':  tp_count,
-        'unverified':      un_count,
-    })
 
 
 # ---------------------------------------------------------------------------
@@ -1334,8 +2113,9 @@ def api_ai_chat():
 
 _BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _SCAN_LOGS_DIR = os.path.join(_BASE_DIR, 'scan_logs')
-_WEBHOOKS_FILE = os.path.join(_SCAN_LOGS_DIR, 'webhooks.json')
+_WEBHOOKS_FILE  = os.path.join(_SCAN_LOGS_DIR, 'webhooks.json')
 _SCHEDULES_FILE = os.path.join(_SCAN_LOGS_DIR, 'schedules.json')
+_BULK_JOBS_FILE = os.path.join(_SCAN_LOGS_DIR, 'bulk_jobs.json')
 
 
 def _load_webhooks() -> list:
@@ -1861,6 +2641,267 @@ def api_schedules_delete(sch_id):
 
 
 # ---------------------------------------------------------------------------
+# Tool-wise export
+# ---------------------------------------------------------------------------
+
+def _all_reports_findings(targets_filter=None):
+    """Yield (target, scan_date, scan_time, finding) for every finding across all reports.
+
+    targets_filter: optional set of normalised host strings to restrict results to.
+                    Compared against the 'target' field in each report.json.
+    """
+    base = Path(__file__).parent.parent / 'reports'
+    if not base.exists():
+        return
+
+    # Normalise a target URL to bare host for comparison
+    def _norm(t):
+        return str(t).replace('https://', '').replace('http://', '').rstrip('/').split('/')[0].lower()
+
+    norm_filter = None
+    if targets_filter:
+        norm_filter = {_norm(t) for t in targets_filter}
+
+    for entry in base.iterdir():
+        if not entry.is_dir():
+            continue
+        jf = entry / 'report.json'
+        if not jf.exists():
+            continue
+        try:
+            with open(jf) as f:
+                data = json.load(f)
+            target = data.get('target', entry.name)
+            if norm_filter and _norm(target) not in norm_filter:
+                continue
+            # Parse date/time from folder name: host_YYYYMMDD_HHMMSS
+            parts = entry.name.rsplit('_', 2)
+            if len(parts) == 3:
+                raw_date, raw_time = parts[1], parts[2]
+                scan_date = f"{raw_date[:4]}-{raw_date[4:6]}-{raw_date[6:]}"
+                scan_time = f"{raw_time[:2]}:{raw_time[2:4]}:{raw_time[4:]}"
+            else:
+                scan_date = scan_time = ''
+            for finding in data.get('findings', []):
+                yield target, scan_date, scan_time, finding
+        except Exception:
+            continue
+
+
+@app.route('/tool-export')
+def tool_export_page():
+    """Page for per-tool CSV exports."""
+    base = Path(__file__).parent.parent / 'reports'
+    modules_seen = set()
+    total_findings = 0
+    targets_seen = set()
+    if base.exists():
+        for entry in base.iterdir():
+            jf = entry / 'report.json'
+            if not jf.exists():
+                continue
+            try:
+                with open(jf) as f:
+                    data = json.load(f)
+                targets_seen.add(data.get('target', entry.name))
+                for finding in data.get('findings', []):
+                    modules_seen.add(finding.get('module', 'unknown'))
+                    total_findings += 1
+            except Exception:
+                continue
+    return render_template('tool_export.html',
+                           tools=sorted(modules_seen),
+                           total_findings=total_findings,
+                           total_targets=len(targets_seen))
+
+
+@app.route('/api/export/tools')
+def api_export_tools():
+    """Return list of available tools/modules with finding counts.
+
+    Optional ?bulk_id= — limit to one bulk job's scans.
+    """
+    from collections import Counter
+    bulk_id = request.args.get('bulk_id', '').strip()
+    targets_filter = None
+    if bulk_id and bulk_id in bulk_jobs:
+        targets_filter = set(bulk_jobs[bulk_id].get('targets', []))
+
+    counts = Counter()
+    targets_per_module = {}
+    for target, scan_date, scan_time, finding in _all_reports_findings(targets_filter):
+        mod = finding.get('module', 'unknown')
+        counts[mod] += 1
+        targets_per_module.setdefault(mod, set()).add(target)
+    result = [
+        {'module': m, 'findings': c, 'targets': len(targets_per_module[m])}
+        for m, c in sorted(counts.items())
+    ]
+    return jsonify({'success': True, 'tools': result})
+
+
+@app.route('/api/export/tool-csv/<tool_name>')
+def api_export_tool_csv(tool_name):
+    """Export findings for a specific tool/module as CSV.
+
+    Optional query params:
+      ?bulk_id=<id>  — limit to findings from that bulk job and use the
+                       job's original_filename as the CSV file stem.
+    """
+    bulk_id = request.args.get('bulk_id', '').strip()
+
+    # Resolve target filter and original filename from bulk job (if given)
+    targets_filter    = None
+    original_filename = ''
+    if bulk_id and bulk_id in bulk_jobs:
+        targets_filter    = set(bulk_jobs[bulk_id].get('targets', []))
+        original_filename = bulk_jobs[bulk_id].get('original_filename', '')
+
+    rows = []
+    for target, scan_date, scan_time, finding in _all_reports_findings(targets_filter):
+        if finding.get('module', '') != tool_name:
+            continue
+        rows.append({
+            'target':       target,
+            'scan_date':    scan_date,
+            'scan_time':    scan_time,
+            'severity':     finding.get('severity', ''),
+            'title':        finding.get('title', ''),
+            'description':  finding.get('description', ''),
+            'module':       finding.get('module', ''),
+            'status':       finding.get('status', ''),
+            'cvss_score':   finding.get('cvss_score', ''),
+            'confidence':   finding.get('confidence_score', ''),
+            'timestamp':    finding.get('timestamp', ''),
+        })
+
+    if not rows:
+        return jsonify({'error': f'No findings found for tool: {tool_name}'}), 404
+
+    # Build CSV filename: {ToolName}_{original_stem}.csv  OR  {tool_name}_results.csv
+    if original_filename:
+        stem = Path(original_filename).stem
+        csv_filename = f"{tool_name}_{stem}.csv"
+    else:
+        csv_filename = f"{tool_name}_results.csv"
+
+    output = io.StringIO()
+    writer = csv.DictWriter(output, fieldnames=rows[0].keys())
+    writer.writeheader()
+    writer.writerows(rows)
+
+    return Response(
+        output.getvalue(),
+        mimetype='text/csv',
+        headers={'Content-Disposition': f'attachment; filename="{csv_filename}"'}
+    )
+
+
+@app.route('/api/export/tool-csv-by-targets/<tool_name>', methods=['POST'])
+def api_export_tool_csv_by_targets(tool_name):
+    """Export CSV for one tool filtered by an explicit target list + custom filename.
+
+    Body JSON: { "targets": [...], "filename": "example-target-om.txt" }
+    Returns CSV named {tool_name}_{stem}.csv
+    """
+    data = request.json or {}
+    targets_filter    = set(data.get('targets', []))
+    original_filename = data.get('filename', '')
+
+    rows = []
+    for target, scan_date, scan_time, finding in _all_reports_findings(targets_filter or None):
+        if finding.get('module', '') != tool_name:
+            continue
+        rows.append({
+            'target':      target,
+            'scan_date':   scan_date,
+            'scan_time':   scan_time,
+            'severity':    finding.get('severity', ''),
+            'title':       finding.get('title', ''),
+            'description': finding.get('description', ''),
+            'module':      finding.get('module', ''),
+            'status':      finding.get('status', ''),
+            'cvss_score':  finding.get('cvss_score', ''),
+            'confidence':  finding.get('confidence_score', ''),
+            'timestamp':   finding.get('timestamp', ''),
+        })
+
+    if not rows:
+        return jsonify({'error': f'No findings for tool: {tool_name}'}), 404
+
+    stem = Path(original_filename).stem if original_filename else 'results'
+    csv_filename = f"{tool_name}_{stem}.csv"
+
+    output = io.StringIO()
+    writer = csv.DictWriter(output, fieldnames=rows[0].keys())
+    writer.writeheader()
+    writer.writerows(rows)
+
+    return Response(
+        output.getvalue(),
+        mimetype='text/csv',
+        headers={'Content-Disposition': f'attachment; filename="{csv_filename}"'}
+    )
+
+
+@app.route('/api/export/tools-by-targets', methods=['POST'])
+def api_export_tools_by_targets():
+    """Return tool list filtered by explicit target list.
+
+    Body JSON: { "targets": [...] }
+    """
+    from collections import Counter
+    data = request.json or {}
+    targets_filter = set(data.get('targets', [])) or None
+
+    counts = Counter()
+    targets_per_module = {}
+    for target, scan_date, scan_time, finding in _all_reports_findings(targets_filter):
+        mod = finding.get('module', 'unknown')
+        counts[mod] += 1
+        targets_per_module.setdefault(mod, set()).add(target)
+    result = [
+        {'module': m, 'findings': c, 'targets': len(targets_per_module[m])}
+        for m, c in sorted(counts.items())
+    ]
+    return jsonify({'success': True, 'tools': result})
+
+
+@app.route('/api/export/all-tools-csv')
+def api_export_all_tools_csv():
+    """Export all findings from all tools as a single CSV."""
+    rows = []
+    for target, scan_date, scan_time, finding in _all_reports_findings():
+        rows.append({
+            'target':      target,
+            'scan_date':   scan_date,
+            'scan_time':   scan_time,
+            'module':      finding.get('module', ''),
+            'severity':    finding.get('severity', ''),
+            'title':       finding.get('title', ''),
+            'description': finding.get('description', ''),
+            'status':      finding.get('status', ''),
+            'cvss_score':  finding.get('cvss_score', ''),
+            'confidence':  finding.get('confidence_score', ''),
+            'timestamp':   finding.get('timestamp', ''),
+        })
+
+    if not rows:
+        return jsonify({'error': 'No findings found'}), 404
+
+    output = io.StringIO()
+    writer = csv.DictWriter(output, fieldnames=rows[0].keys())
+    writer.writeheader()
+    writer.writerows(rows)
+
+    return Response(
+        output.getvalue(),
+        mimetype='text/csv',
+        headers={'Content-Disposition': 'attachment; filename="all_tools_results.csv"'}
+    )
+
+
+# ---------------------------------------------------------------------------
 # WebSocket handlers
 # ---------------------------------------------------------------------------
 
@@ -1873,6 +2914,38 @@ def handle_connect():
 def handle_subscribe(data):
     scan_id = data.get('scan_id')
     emit('subscribed', {'scan_id': scan_id})
+
+
+def _save_bulk_jobs():
+    """Persist bulk_jobs metadata to disk (survives Flask restarts)."""
+    try:
+        os.makedirs(_SCAN_LOGS_DIR, exist_ok=True)
+        safe = {}
+        for bid, job in bulk_jobs.items():
+            safe[bid] = {k: v for k, v in job.items() if k not in _JOB_INTERNAL_KEYS
+                         and not callable(v)}
+        with open(_BULK_JOBS_FILE, 'w') as f:
+            json.dump(safe, f)
+    except Exception as e:
+        print(f'[BULK] Failed to save bulk_jobs: {e}')
+
+
+def _load_bulk_jobs_from_disk():
+    """Restore bulk_jobs from disk on startup."""
+    global bulk_jobs
+    if not os.path.exists(_BULK_JOBS_FILE):
+        return
+    try:
+        with open(_BULK_JOBS_FILE) as f:
+            saved = json.load(f)
+        for bid, job in saved.items():
+            # Mark any previously running/queued jobs as stopped (they can't resume automatically)
+            if job.get('status') in ('running', 'queued'):
+                job['status'] = 'stopped'
+            bulk_jobs[bid] = job
+        print(f'[BULK] Loaded {len(saved)} bulk jobs from disk')
+    except Exception as e:
+        print(f'[BULK] Failed to load bulk_jobs: {e}')
 
 
 def _load_scan_history_from_disk():
@@ -1916,7 +2989,9 @@ if __name__ == '__main__':
     os.makedirs('reports', exist_ok=True)
     os.makedirs('uploads', exist_ok=True)
     os.makedirs(_SCAN_LOGS_DIR, exist_ok=True)
+    _load_bulk_jobs_from_disk()
     _load_scan_history_from_disk()
+    _build_scanned_cache()
     _reload_schedules_into_apscheduler()
     print("WebBox Dashboard starting...")
     print("Access at: http://localhost:5000")

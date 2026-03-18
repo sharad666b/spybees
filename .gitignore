@@ -23,6 +23,8 @@ build/
 # Data directories (generated at runtime)
 reports/
 !reports/.gitkeep
+scan_logs/
+!scan_logs/.gitkeep
 uploads/
 !frontend/reports/.gitkeep
 

@@ -1,12 +1,98 @@
 version: "3.9"
 
+# ============================================================================
+# HexaVault — Full Stack Docker Compose
+#
+# Quick Start (WebBox UI only — recommended for most users):
+#   docker compose --profile webbox up --build
+#   Open: http://localhost:5000
+#
+# Full Enterprise Stack (API + Worker + DB + Queue + Storage + OpenVAS):
+#   docker compose --profile full up --build
+#   Open: http://localhost:8080
+#
+# Everything at once:
+#   docker compose --profile webbox --profile full up --build
+# ============================================================================
+
 services:
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # WEBBOX — Main Flask security audit dashboard (port 5000)
+  # Primary user interface: scan targets, view findings, download reports
+  # ──────────────────────────────────────────────────────────────────────────
+  webbox:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: hexavault-webbox:latest
+    container_name: hexavault-webbox
+    profiles: ["webbox", "all"]
+    restart: unless-stopped
+    ports:
+      - "${WEBBOX_PORT:-5000}:5000"
+    environment:
+      - FLASK_ENV=${FLASK_ENV:-production}
+      - FLASK_DEBUG=${FLASK_DEBUG:-0}
+      - FLASK_SECRET_KEY=${FLASK_SECRET_KEY:-change-me-in-production}
+      - PATH=/root/go/bin:/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+      # OpenVAS — disabled by default in Docker (uses TCP instead of Unix socket)
+      # Set OPENVAS_HOST=openvas and start 'openvas' service to enable
+      - OPENVAS_HOST=${OPENVAS_HOST:-}
+      - OPENVAS_PORT=${OPENVAS_PORT:-9392}
+      - OPENVAS_USER=${OPENVAS_USER:-admin}
+      - OPENVAS_PASS=${OPENVAS_PASS:-admin}
+      - OPENVAS_SOCK=${OPENVAS_SOCK:-}
+      # Optional API keys for enhanced scanning
+      - SHODAN_API_KEY=${SHODAN_API_KEY:-}
+      - CENSYS_API_ID=${CENSYS_API_ID:-}
+      - CENSYS_API_SECRET=${CENSYS_API_SECRET:-}
+      - VIRUSTOTAL_API_KEY=${VIRUSTOTAL_API_KEY:-}
+      # Webhook notifications
+      - SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL:-}
+      - DISCORD_WEBHOOK_URL=${DISCORD_WEBHOOK_URL:-}
+      # Scan configuration
+      - SCAN_TIMEOUT=${SCAN_TIMEOUT:-1800}
+      - SCAN_THREADS=${SCAN_THREADS:-10}
+      - RATE_LIMIT=${RATE_LIMIT:-10}
+    volumes:
+      - webbox-reports:/app/reports
+      - webbox-scan-logs:/app/scan_logs
+      - webbox-uploads:/app/uploads
+    networks:
+      - hexavault-dmz
+      - hexavault-scanners
+    # NET_RAW required for nmap OS detection and naabu port scanning
+    cap_add:
+      - NET_RAW
+      - NET_ADMIN
+    security_opt:
+      - no-new-privileges:false
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:5000/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 45s
+    deploy:
+      resources:
+        limits:
+          cpus: "4"
+          memory: 4G
+        reservations:
+          memory: 512M
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # GATEWAY — Nginx reverse proxy (full stack only)
+  # Routes: /api/* → api service, / → webbox dashboard (port 8080)
+  # ──────────────────────────────────────────────────────────────────────────
   gateway:
     image: nginx:1.25-alpine
     container_name: hexavault-gateway
+    profiles: ["full", "all"]
     restart: unless-stopped
     ports:
-      - "8080:80"
+      - "${GATEWAY_PORT:-8080}:80"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./nginx/conf.d:/etc/nginx/conf.d:ro
@@ -21,12 +107,16 @@ services:
           cpus: "0.5"
           memory: 256M
 
+  # ──────────────────────────────────────────────────────────────────────────
+  # API — FastAPI REST backend (full stack only)
+  # ──────────────────────────────────────────────────────────────────────────
   api:
     build:
       context: ./api
       dockerfile: Dockerfile
     image: hexavault-api:latest
     container_name: hexavault-api
+    profiles: ["full", "all"]
     restart: unless-stopped
     environment:
       - HEXAVAULT_ENV=${HEXAVAULT_ENV:-development}
@@ -60,12 +150,16 @@ services:
           cpus: "1"
           memory: 512M
 
+  # ──────────────────────────────────────────────────────────────────────────
+  # WORKER — Background scan job processor (full stack only)
+  # ──────────────────────────────────────────────────────────────────────────
   worker:
     build:
       context: ./worker
       dockerfile: Dockerfile
     image: hexavault-worker:latest
     container_name: hexavault-worker
+    profiles: ["full", "all"]
     restart: unless-stopped
     environment:
       - HEXAVAULT_ENV=${HEXAVAULT_ENV:-development}
@@ -79,7 +173,6 @@ services:
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
       - JOB_TIMEOUT=${JOB_TIMEOUT:-3600}
       - CREDENTIAL_ENC_KEY=${CREDENTIAL_ENC_KEY}
-      # OpenVAS connection settings
       - OPENVAS_HOST=openvas
       - OPENVAS_PORT=9392
       - OPENVAS_USER=${OPENVAS_USER:-admin}
@@ -92,7 +185,6 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      # OpenVAS is optional - worker will retry if not ready
       openvas:
         condition: service_started
     healthcheck:
@@ -109,9 +201,13 @@ services:
     cap_add:
       - NET_RAW
 
+  # ──────────────────────────────────────────────────────────────────────────
+  # POSTGRES — Persistent database (full stack only)
+  # ──────────────────────────────────────────────────────────────────────────
   postgres:
     image: postgres:16-alpine
     container_name: hexavault-postgres
+    profiles: ["full", "all"]
     restart: unless-stopped
     environment:
       - POSTGRES_USER=${POSTGRES_USER}
@@ -134,9 +230,13 @@ services:
           cpus: "2"
           memory: 2G
 
+  # ──────────────────────────────────────────────────────────────────────────
+  # REDIS — Job queue and caching (full stack only)
+  # ──────────────────────────────────────────────────────────────────────────
   redis:
     image: redis:7-alpine
     container_name: hexavault-redis
+    profiles: ["full", "all"]
     restart: unless-stopped
     command: >
       redis-server
@@ -160,9 +260,13 @@ services:
           cpus: "0.5"
           memory: 512M
 
+  # ──────────────────────────────────────────────────────────────────────────
+  # MINIO — S3-compatible object storage for reports (full stack only)
+  # ──────────────────────────────────────────────────────────────────────────
   minio:
     image: minio/minio:latest
     container_name: hexavault-minio
+    profiles: ["full", "all"]
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
@@ -184,39 +288,31 @@ services:
           cpus: "1"
           memory: 1G
 
-  # ============================================================
-  # OpenVAS / Greenbone Vulnerability Scanner
-  # ============================================================
-  # Uses immauss/openvas for ARM64 compatibility (Mac M1/M2)
-  # Internal-only access via hexavault-scanners network
-  # Web UI available at localhost:9392 (development only)
-  # ============================================================
+  # ──────────────────────────────────────────────────────────────────────────
+  # OPENVAS — Greenbone Vulnerability Scanner
+  # NOTE: Requires 8+ GB RAM. Takes 3-5 min to initialize (NVT sync).
+  # WebBox connects via TCP when OPENVAS_HOST=openvas is set.
+  # ──────────────────────────────────────────────────────────────────────────
   openvas:
     image: immauss/openvas:latest
     container_name: hexavault-openvas
+    profiles: ["full", "all"]
     restart: unless-stopped
     environment:
-      # GVM admin credentials (for API access)
       - USERNAME=${OPENVAS_USER:-admin}
       - PASSWORD=${OPENVAS_PASSWORD:-admin}
-      # Skip initial NVT sync on startup (faster dev startup)
-      # Set to "true" in production for full vulnerability database
       - SKIPSYNC=${OPENVAS_SKIPSYNC:-false}
-      # Enable remote access to GVM API
       - GSAD_ADDRESS=0.0.0.0
       - GSAD_PORT=9392
     volumes:
-      # Persist vulnerability database and scan data
       - hexavault-openvas-data:/data
     networks:
       - hexavault-scanners
-    # Health check: verify GSAD web interface is responding
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://localhost:9392/ || exit 1"]
       interval: 60s
       timeout: 30s
       retries: 5
-      # OpenVAS takes a long time to initialize (NVT sync, etc.)
       start_period: 300s
     deploy:
       resources:
@@ -226,6 +322,7 @@ services:
         reservations:
           memory: 4G
 
+# ── Networks ──────────────────────────────────────────────────────────────────
 networks:
   hexavault-dmz:
     name: hexavault-dmz
@@ -239,7 +336,17 @@ networks:
     name: hexavault-scanners
     driver: bridge
 
+# ── Volumes ───────────────────────────────────────────────────────────────────
 volumes:
+  webbox-reports:
+    name: hexavault-webbox-reports
+
+  webbox-scan-logs:
+    name: hexavault-webbox-scan-logs
+
+  webbox-uploads:
+    name: hexavault-webbox-uploads
+
   hexavault-postgres-data:
     name: hexavault-postgres-data
 

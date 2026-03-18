@@ -190,26 +190,72 @@
 
                     <!-- Bulk mode -->
                     <div id="bulkTargetSection" style="display:none;">
-                        <div style="display:flex;gap:10px;margin-bottom:12px;align-items:center;">
-                            <label class="form-label fw-semibold mb-0" style="font-size:13px;">
-                                Upload .txt file <span style="color:var(--accent);font-weight:400;font-size:11px;">(one domain/IP per line)</span>
-                            </label>
+
+                        <!-- ── Live Server Queue Status (always visible in bulk mode) ── -->
+                        <div id="serverQueueCard" style="display:none;margin-bottom:14px;
+                             padding:12px 14px;background:rgba(124,58,237,.04);
+                             border:1px solid rgba(124,58,237,.2);border-radius:10px;">
+                            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+                                <span style="font-size:11px;font-weight:700;color:var(--text-muted);
+                                             text-transform:uppercase;letter-spacing:.6px;">
+                                    <i class="bi bi-layers" style="color:var(--accent);"></i> Server File Queue
+                                </span>
+                                <div style="display:flex;align-items:center;gap:8px;">
+                                    <span style="font-size:10px;color:#a78bfa;font-weight:600;">100 parallel per file</span>
+                                    <button id="stopAllQueueBtn" type="button" onclick="stopAllBulkScans()"
+                                        style="font-size:10px;padding:2px 9px;background:rgba(239,68,68,.12);
+                                               color:#ef4444;border:1px solid rgba(239,68,68,.3);border-radius:5px;
+                                               cursor:pointer;font-weight:700;">
+                                        <i class="bi bi-stop-fill"></i> Stop All
+                                    </button>
+                                </div>
+                            </div>
+                            <div id="serverQueueBody" style="display:flex;flex-direction:column;gap:6px;">
+                                <div style="font-size:11px;color:var(--text-muted);">Checking server…</div>
+                            </div>
+                        </div>
+                        <!-- Multi-file upload drop zone -->
+                        <div id="bulkDropZone"
+                             ondragover="event.preventDefault();this.style.borderColor='var(--accent)';"
+                             ondragleave="this.style.borderColor='var(--border-color)';"
+                             ondrop="handleBulkDrop(event)"
+                             style="border:2px dashed var(--border-color);border-radius:10px;padding:18px 16px;
+                                    text-align:center;cursor:pointer;margin-bottom:12px;transition:border-color .2s;"
+                             onclick="document.getElementById('bulkFileInput').click()">
+                            <i class="bi bi-cloud-upload" style="font-size:22px;color:var(--accent);"></i>
+                            <div style="font-size:13px;font-weight:600;margin:4px 0 2px;">
+                                Drop .txt files here or click to browse
+                            </div>
+                            <div style="font-size:11px;color:var(--text-muted);">
+                                Select <strong>multiple files</strong> at once — all IPs/domains will be merged &amp; deduplicated
+                            </div>
                             <input type="file" id="bulkFileInput" accept=".txt,text/plain"
-                                   onchange="handleBulkFile(event)"
-                                   style="font-size:12px;flex:1;border:1px solid var(--border-color);border-radius:6px;padding:4px 8px;cursor:pointer;">
+                                   multiple style="display:none;" onchange="handleBulkFile(event)">
                         </div>
 
+                        <!-- File chips list -->
+                        <div id="bulkFileList" style="display:none;margin-bottom:10px;display:flex;flex-wrap:wrap;gap:6px;"></div>
+
                         <div style="position:relative;">
-                            <textarea id="bulkTargets" rows="7"
-                                placeholder="example.com&#10;api.example.com&#10;test.example.com&#10;192.168.1.1&#10;&#10;# lines starting with # are ignored&#10;# also accepts https:// URLs — hostname extracted automatically"
+                            <textarea id="bulkTargets" rows="6"
+                                placeholder="Or paste IPs/domains manually:&#10;example.com&#10;api.example.com&#10;192.168.1.1&#10;10.0.0.1&#10;# lines starting with # are ignored"
                                 style="width:100%;border:1px solid var(--border-color);border-radius:8px;padding:10px 12px;
                                        font-size:12px;font-family:monospace;resize:vertical;
-                                       background:var(--bg-main);color:var(--text-main);line-height:1.6;"></textarea>
+                                       background:var(--bg-main);color:var(--text-main);line-height:1.6;"
+                                oninput="parseBulkTargets()"></textarea>
                             <button type="button" onclick="parseBulkTargets()"
                                 style="position:absolute;top:8px;right:8px;font-size:11px;padding:3px 10px;"
                                 class="btn-wb btn-wb-sm btn-wb-outline">
                                 Parse
                             </button>
+                        </div>
+
+                        <!-- Skip already scanned toggle -->
+                        <div style="margin-top:8px;display:flex;align-items:center;gap:8px;">
+                            <input type="checkbox" id="skipScanned" checked style="accent-color:var(--accent);width:15px;height:15px;cursor:pointer;">
+                            <label for="skipScanned" style="font-size:12px;color:var(--text-muted);cursor:pointer;margin:0;">
+                                Skip already-scanned targets (no duplicate scans on refresh)
+                            </label>
                         </div>
 
                         <div id="bulkTargetsSummary" style="display:none;margin-top:10px;
@@ -227,15 +273,37 @@
                             </div>
                             <div id="bulkPreview" style="margin-top:8px;display:flex;flex-wrap:wrap;gap:5px;max-height:80px;overflow:hidden;"></div>
                             <div id="bulkProgressArea" style="display:none;margin-top:10px;">
-                                <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-muted);margin-bottom:4px;">
-                                    <span>Scanning <span id="bulkDoneCount">0</span> / <span id="bulkTotalCount">0</span></span>
-                                    <span id="bulkProgressPct">0%</span>
+                                <div id="bulkStatusLog" style="margin-top:4px;font-size:11px;color:var(--text-muted);
+                                     max-height:60px;overflow-y:auto;font-family:monospace;line-height:1.5;margin-bottom:10px;"></div>
+
+                                <!-- ── File Queue Panel ──────────────────────── -->
+                                <div id="fileQueuePanel" style="display:none;">
+                                    <div style="font-size:10px;font-weight:700;color:var(--text-muted);
+                                                text-transform:uppercase;letter-spacing:.6px;margin-bottom:8px;">
+                                        <i class="bi bi-layers"></i> File Queue
+                                        <span style="font-weight:400;color:#a78bfa;margin-left:6px;">
+                                            · 100 scans run at a time per file
+                                        </span>
+                                    </div>
+                                    <div id="fileQueueList" style="display:flex;flex-direction:column;gap:6px;"></div>
                                 </div>
-                                <div style="height:6px;background:var(--border-color);border-radius:3px;overflow:hidden;">
-                                    <div id="bulkProgressBar" style="height:100%;background:var(--accent);border-radius:3px;width:0%;transition:width .4s;"></div>
+
+                                <!-- Queue visualization (per-target within current file) -->
+                                <div id="queueViz" style="display:none;margin-top:10px;">
+                                    <div style="display:flex;align-items:center;justify-content:space-between;
+                                                margin-bottom:6px;">
+                                        <span style="font-size:10px;font-weight:700;color:var(--text-muted);
+                                                     text-transform:uppercase;letter-spacing:.6px;">
+                                            Target Queue
+                                        </span>
+                                        <span id="queueVizBatchInfo" style="font-size:10px;color:#a78bfa;
+                                                     font-weight:600;letter-spacing:.3px;">
+                                            Scanning up to 100 at a time
+                                        </span>
+                                    </div>
+                                    <div id="queueVizBody" style="max-height:200px;overflow-y:auto;
+                                         border:1px solid var(--border-color);border-radius:8px;"></div>
                                 </div>
-                                <div id="bulkStatusLog" style="margin-top:8px;font-size:11px;color:var(--text-muted);
-                                     max-height:60px;overflow-y:auto;font-family:monospace;line-height:1.5;"></div>
                             </div>
                         </div>
                     </div>
@@ -1245,8 +1313,11 @@ function switchTab(tab) {
 
 // ── Form submit ──────────────────────────────────────────────
 // ── Bulk target mode ──────────────────────────────────────────
-let _targetMode   = 'single';
-let _bulkTargets  = [];
+let _targetMode           = 'single';
+let _bulkTargets          = [];         // targets from textarea (manual paste → single job)
+let _bulkRawText          = '';
+let _bulkOriginalFilename = '';
+let _bulkFileJobs         = [];         // [{name, filename, targets}] — one entry per uploaded file
 
 function setTargetMode(mode) {
     _targetMode = mode;
@@ -1258,125 +1329,614 @@ function setTargetMode(mode) {
     document.getElementById('modeSingle').classList.toggle('btn-wb-outline',  mode !== 'single');
     document.getElementById('modeBulk').classList.toggle('active-mode-btn',   mode === 'bulk');
     document.getElementById('modeBulk').classList.toggle('btn-wb-outline',    mode !== 'bulk');
+
+    if (mode === 'bulk') startServerQueueWatch();
+    else stopServerQueueWatch();
 }
 
-function handleBulkFile(e) {
-    const file = e.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-        document.getElementById('bulkTargets').value = ev.target.result;
-        parseBulkTargets();
-    };
-    reader.readAsText(file);
+// ── Server Queue Widget ───────────────────────────────────────────
+let _sqTimer = null;
+
+function startServerQueueWatch() {
+    refreshServerQueue();
+    if (_sqTimer) clearInterval(_sqTimer);
+    _sqTimer = setInterval(refreshServerQueue, 3000);
+}
+
+function stopServerQueueWatch() {
+    if (_sqTimer) { clearInterval(_sqTimer); _sqTimer = null; }
+    const card = document.getElementById('serverQueueCard');
+    if (card) card.style.display = 'none';
+}
+
+async function stopAllBulkScans() {
+    const btn = document.getElementById('stopAllQueueBtn');
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Stopping…'; }
+    try {
+        await fetch('/api/scan/stop-all', { method: 'POST' });
+        await fetch('/api/scan/reset-stop', { method: 'POST' });
+    } catch(e) { /* ignore */ }
+    // Update submitted jobs UI
+    _submittedJobs.forEach(j => {
+        if (['running','queued'].includes(j.status)) j.status = 'stopped';
+    });
+    renderFileQueuePanel();
+    setTimeout(refreshServerQueue, 500);
+    if (btn) { btn.disabled = false; btn.innerHTML = '<i class="bi bi-stop-fill"></i> Stop All'; }
+}
+
+async function refreshServerQueue() {
+    try {
+        const res  = await fetch('/api/file-queue');
+        const data = await res.json();
+        if (!data.success) return;
+        renderServerQueue(data.current, data.pending || []);
+    } catch(e) { /* network blip */ }
+}
+
+function renderServerQueue(current, pending) {
+    const card = document.getElementById('serverQueueCard');
+    const body = document.getElementById('serverQueueBody');
+    if (!card || !body) return;
+
+    // Hide widget if nothing is queued on the server
+    if (!current && pending.length === 0) {
+        card.style.display = 'none';
+        return;
+    }
+    card.style.display = '';
+
+    let html = '';
+
+    // Currently running file
+    if (current) {
+        const done  = current.done || 0;
+        const total = current.targets_count || 0;
+        const pct   = total > 0 ? Math.min(100, Math.round(done / total * 100)) : 0;
+        const fname = current.filename || current.bulk_id;
+        html += `
+        <div style="padding:8px 12px;background:var(--bg-card);border:1px solid var(--border-color);
+                    border-radius:8px;border-left:3px solid #eab308;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <span style="font-size:12px;font-weight:700;color:var(--text-main);
+                             overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">
+                    <i class="bi bi-file-earmark-text" style="color:#eab308;"></i>
+                    ${escHtml(fname)}
+                </span>
+                <span style="display:flex;align-items:center;gap:4px;color:#eab308;font-weight:700;
+                             font-size:11px;white-space:nowrap;">
+                    <span style="display:inline-block;width:8px;height:8px;border-radius:50%;
+                                 border:2px solid rgba(234,179,8,.3);border-top-color:#eab308;
+                                 animation:spin .7s linear infinite;"></span>
+                    Running
+                </span>
+            </div>
+            <div style="margin-top:5px;">
+                <div style="display:flex;justify-content:space-between;font-size:10px;
+                            color:var(--text-muted);margin-bottom:3px;">
+                    <span>${done} / ${total} targets scanned</span>
+                    <span>${pct}%</span>
+                </div>
+                <div style="height:5px;background:var(--border-color);border-radius:3px;overflow:hidden;">
+                    <div style="height:100%;background:#eab308;border-radius:3px;
+                                width:${pct}%;transition:width .5s;"></div>
+                </div>
+            </div>
+        </div>`;
+    }
+
+    // Pending / waiting files
+    pending.forEach((p, i) => {
+        const fname = p.filename || p.bulk_id;
+        html += `
+        <div style="padding:8px 12px;background:var(--bg-card);border:1px solid var(--border-color);
+                    border-radius:8px;border-left:3px solid #a78bfa;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <span style="font-size:12px;font-weight:600;color:var(--text-main);
+                             overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">
+                    <i class="bi bi-file-earmark-text" style="color:#a78bfa;"></i>
+                    ${escHtml(fname)}
+                    <span style="color:var(--text-muted);font-weight:400;">(${p.targets_count} targets)</span>
+                </span>
+                <span style="color:#a78bfa;font-weight:700;font-size:11px;white-space:nowrap;">
+                    <i class="bi bi-clock"></i> Waiting #${i+1}
+                </span>
+            </div>
+        </div>`;
+    });
+
+    body.innerHTML = html;
+}
+
+function _readFileAsText(file) {
+    return new Promise((resolve) => {
+        const r = new FileReader();
+        r.onload = (ev) => resolve(ev.target.result);
+        r.readAsText(file);
+    });
+}
+
+function _parseTargetsFromText(raw) {
+    const seen = new Set();
+    // Strip UTF-8 BOM if present
+    raw = raw.replace(/^\uFEFF/, '');
+    raw.split(/[\r\n,;|\t]+/).forEach(line => {
+        let t = line.trim().split('#')[0].trim();
+        if (!t) return;
+        // Strip protocol, path, query, port for bare-host matching
+        t = t.replace(/^https?:\/\//i, '').split('/')[0].split('?')[0].split(' ')[0].trim().toLowerCase();
+        if (!t || t === 'localhost') return;
+        // Must look like an IP (digits/dots/slash) or a domain (has a dot or is a valid label)
+        if (t.length < 2) return;
+        seen.add(t);
+    });
+    return [...seen];
+}
+
+function _renderFileChips() {
+    const list = document.getElementById('bulkFileList');
+    if (!_bulkFileJobs.length) { list.innerHTML = ''; list.style.display = 'none'; return; }
+    list.style.display = 'flex';
+    list.innerHTML = _bulkFileJobs.map((job, i) =>
+        `<span style="font-size:11px;padding:2px 10px;background:rgba(124,58,237,.1);
+                      color:var(--accent);border-radius:20px;border:1px solid rgba(124,58,237,.2);
+                      display:flex;align-items:center;gap:5px;">
+            <i class="bi bi-file-text"></i>
+            ${escHtml(job.name)}
+            <span style="color:var(--text-muted);">(${job.targets.length} targets)</span>
+            <span onclick="_removeFileJob(${i})" style="cursor:pointer;color:#ef4444;font-size:13px;line-height:1;">&times;</span>
+         </span>`
+    ).join('');
+    // Update total count
+    const total = _bulkFileJobs.reduce((s, j) => s + j.targets.length, 0) + _bulkTargets.length;
+    document.getElementById('bulkCount').textContent = total;
+    if (total > 0) document.getElementById('bulkTargetsSummary').style.display = '';
+}
+
+function _removeFileJob(idx) {
+    _bulkFileJobs.splice(idx, 1);
+    _renderFileChips();
+}
+
+async function _addFilesToQueue(files) {
+    let emptyFiles = [];
+    const newJobs = [];
+    for (const file of Array.from(files)) {
+        const text    = await _readFileAsText(file);
+        const targets = _parseTargetsFromText(text);
+        if (targets.length > 0) {
+            newJobs.push({ name: file.name, filename: file.name, targets });
+        } else {
+            emptyFiles.push(file.name);
+        }
+    }
+    if (emptyFiles.length) {
+        console.warn('Files with no parseable targets:', emptyFiles);
+    }
+
+    // If a scan session is already running, submit new files immediately to server queue
+    const scanActive = _submittedJobs.length > 0 && _lastBulkPayload;
+    if (scanActive) {
+        for (const job of newJobs) {
+            await _queueFileImmediately(job);
+        }
+        // Don't add to _bulkFileJobs — they're already on the server
+        return;
+    }
+
+    // No active scan — accumulate locally until user clicks Start
+    for (const job of newJobs) {
+        _bulkFileJobs.push(job);
+    }
+    _renderFileChips();
+    // Keep textarea in sync for display (preview)
+    const allTargets = _bulkFileJobs.flatMap(j => j.targets).concat(_bulkTargets);
+    const preview = document.getElementById('bulkPreview');
+    const unique  = [...new Set(allTargets)];
+    if (preview) {
+        preview.innerHTML = unique.slice(0, 30).map(t =>
+            `<span style="font-size:11px;padding:2px 8px;background:rgba(124,58,237,.1);
+                    border:1px solid rgba(124,58,237,.2);border-radius:4px;color:var(--accent);
+                    font-family:monospace;">${escHtml(t)}</span>`
+        ).join('') + (unique.length > 30
+            ? `<span style="font-size:11px;color:var(--text-muted);padding:2px 6px;">+${unique.length - 30} more</span>` : '');
+    }
+}
+
+async function handleBulkFile(e) {
+    const files = e.target.files;
+    if (!files.length) return;
+    await _addFilesToQueue(files);
+}
+
+async function handleBulkDrop(e) {
+    e.preventDefault();
+    document.getElementById('bulkDropZone').style.borderColor = 'var(--border-color)';
+    const files = Array.from(e.dataTransfer.files).filter(f => f.name.endsWith('.txt') || f.type === 'text/plain');
+    if (!files.length) return;
+    await _addFilesToQueue(files);
 }
 
 function parseBulkTargets() {
     const raw = document.getElementById('bulkTargets').value || '';
-    const seen = new Set();
-    const domainRe = /^((?:[a-zA-Z0-9](?:[a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,})$/;
-    const ipRe     = /^(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(?:\/\d{1,2})?)$/;
+    _bulkTargets = _parseTargetsFromText(raw);
 
-    raw.split(/[\n,;]+/).forEach(line => {
-        let t = line.trim().split('#')[0].trim();
-        if (!t) return;
-        // strip protocol
-        t = t.replace(/^https?:\/\//i, '').split('/')[0].toLowerCase();
-        if (!t) return;
-        if ((domainRe.test(t) || ipRe.test(t)) && t !== 'localhost') {
-            seen.add(t);
-        }
-    });
+    const allTargets = _bulkFileJobs.flatMap(j => j.targets).concat(_bulkTargets);
+    const unique     = [...new Set(allTargets)];
+    const summary    = document.getElementById('bulkTargetsSummary');
+    const preview    = document.getElementById('bulkPreview');
+    const count      = document.getElementById('bulkCount');
 
-    _bulkTargets = [...seen];
-    const summary = document.getElementById('bulkTargetsSummary');
-    const preview = document.getElementById('bulkPreview');
-    const count   = document.getElementById('bulkCount');
-
-    if (_bulkTargets.length === 0) {
+    if (unique.length === 0) {
         summary.style.display = 'none';
         return;
     }
 
-    count.textContent = _bulkTargets.length;
-    preview.innerHTML = _bulkTargets.slice(0, 30).map(t =>
+    count.textContent = unique.length;
+    preview.innerHTML = unique.slice(0, 30).map(t =>
         `<span style="font-size:11px;padding:2px 8px;background:rgba(124,58,237,.1);
                 border:1px solid rgba(124,58,237,.2);border-radius:4px;color:var(--accent);
-                font-family:monospace;">${t}</span>`
-    ).join('') + (_bulkTargets.length > 30
-        ? `<span style="font-size:11px;color:var(--text-muted);padding:2px 6px;">+${_bulkTargets.length - 30} more</span>`
+                font-family:monospace;">${escHtml(t)}</span>`
+    ).join('') + (unique.length > 30
+        ? `<span style="font-size:11px;color:var(--text-muted);padding:2px 6px;">+${unique.length - 30} more</span>`
         : '');
     summary.style.display = '';
 }
 
 function clearBulkTargets() {
-    _bulkTargets = [];
+    _bulkTargets  = [];
+    _bulkRawText  = '';
+    _bulkFileJobs = [];
     document.getElementById('bulkTargets').value = '';
     document.getElementById('bulkTargetsSummary').style.display = 'none';
     document.getElementById('bulkFileInput').value = '';
+    const fl = document.getElementById('bulkFileList');
+    if (fl) { fl.innerHTML = ''; fl.style.display = 'none'; }
+    document.getElementById('bulkProgressArea').style.display = 'none';
+    document.getElementById('fileQueuePanel').style.display   = 'none';
 }
+
+let _currentBulkId  = null;
+let _submittedJobs  = [];   // [{name, filename, targets, bulkId, status, done, total}]
+let _lastBulkPayload = null; // last scan settings (profile/modules/etc) for auto-queue
 
 async function runBulkScans(profile, modules, extraPayload) {
-    if (!_bulkTargets.length) { alert('No targets parsed.'); return; }
+    // Build the list of jobs: one per uploaded file + optional manual-paste job
+    const allJobs = _bulkFileJobs.map(j => ({ ...j }));
+    if (_bulkTargets.length > 0) {
+        allJobs.push({ name: 'manual_input', filename: 'manual_input.txt', targets: _bulkTargets });
+    }
+    if (!allJobs.length) { alert('No targets parsed.'); return; }
 
+    const logEl       = document.getElementById('bulkStatusLog');
     const progressArea = document.getElementById('bulkProgressArea');
-    const doneEl   = document.getElementById('bulkDoneCount');
-    const totalEl  = document.getElementById('bulkTotalCount');
-    const pctEl    = document.getElementById('bulkProgressPct');
-    const barEl    = document.getElementById('bulkProgressBar');
-    const logEl    = document.getElementById('bulkStatusLog');
-
     progressArea.style.display = '';
-    totalEl.textContent = _bulkTargets.length;
-    doneEl.textContent  = 0;
-    pctEl.textContent   = '0%';
-    barEl.style.width   = '0%';
-    logEl.innerHTML     = '';
+    logEl.innerHTML = '<div style="color:var(--accent);">⏫ Uploading files to server queue…</div>';
 
-    let done = 0;
-    const errors = [];
+    const skipScanned = document.getElementById('skipScanned')?.checked ?? true;
+    _submittedJobs = [];
+    // Save scan settings so auto-queue can reuse them for subsequently added files
+    _lastBulkPayload = { ...extraPayload, profile, modules, skip_existing: skipScanned };
 
-    // Run sequentially to avoid hammering the server
-    for (const target of _bulkTargets) {
-        logEl.innerHTML += `<div>▶ Scanning <strong>${target}</strong>…</div>`;
-        logEl.scrollTop = logEl.scrollHeight;
+    // Submit ALL files in parallel (Promise.all) — much faster for 10+ files
+    const results = await Promise.all(allJobs.map(async (job) => {
         try {
-            const payload = { ...extraPayload, target, profile, modules };
-            const res  = await fetch('/api/scan/start', {
-                method: 'POST',
+            const payload = {
+                ...extraPayload,
+                targets:           job.targets,
+                profile,
+                modules,
+                skip_existing:     skipScanned,
+                original_filename: job.filename,
+                batch_size:        100,
+            };
+            const res  = await fetch('/api/bulk-scan/start', {
+                method:  'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload),
+                body:    JSON.stringify(payload),
             });
             const data = await res.json();
-            if (data.success) {
-                logEl.innerHTML += `<div style="color:#16a34a;">  ✓ Started — ID: ${data.scan_id}</div>`;
-            } else {
-                logEl.innerHTML += `<div style="color:#ef4444;">  ✗ ${data.error || 'Error'}</div>`;
-                errors.push(target);
-            }
+            return { job, data, err: null };
         } catch(err) {
-            logEl.innerHTML += `<div style="color:#ef4444;">  ✗ ${err.message}</div>`;
-            errors.push(target);
+            return { job, data: null, err };
         }
+    }));
 
-        done++;
-        const pct = Math.round(done / _bulkTargets.length * 100);
-        doneEl.textContent = done;
-        pctEl.textContent  = pct + '%';
-        barEl.style.width  = pct + '%';
-        logEl.scrollTop    = logEl.scrollHeight;
-
-        // Small delay between launches to avoid race conditions
-        await new Promise(r => setTimeout(r, 400));
+    for (const { job, data, err } of results) {
+        if (err || !data?.success) {
+            logEl.innerHTML += `<div style="color:#ef4444;">✗ ${escHtml(job.name)}: ${escHtml(err?.message || data?.error || 'Unknown error')}</div>`;
+            continue;
+        }
+        // All targets already scanned
+        if (data.all_skipped) {
+            logEl.innerHTML += `<div style="color:#eab308;">⚠ <strong>${escHtml(job.name)}</strong> — all ${data.skipped} targets already scanned.
+                <span style="color:var(--text-muted);">Uncheck "Skip already-scanned" to re-scan.</span></div>`;
+            continue;
+        }
+        _submittedJobs.push({
+            name:    job.name,
+            filename: job.filename,
+            targets: job.targets,
+            bulkId:  data.bulk_id,
+            status:  data.queued ? 'queued' : 'running',
+            done:    0,
+            total:   data.total,
+            skipped: data.skipped || 0,
+        });
+        const skipMsg = data.skipped > 0 ? ` (${data.skipped} skipped — already scanned)` : '';
+        const qMsg    = data.queued ? ' queued' : ' starting';
+        logEl.innerHTML += `<div style="color:#16a34a;">✓ <strong>${escHtml(job.name)}</strong> — ${data.total} targets${skipMsg} —${qMsg}</div>`;
     }
 
-    const msg = errors.length
-        ? `Bulk scan complete. ${done - errors.length}/${done} started successfully. ${errors.length} failed.`
-        : `All ${done} scans launched successfully! Check Dashboard for live progress.`;
+    if (!_submittedJobs.length) return;
 
-    logEl.innerHTML += `<div style="margin-top:6px;font-weight:600;color:var(--accent);">✔ ${msg}</div>`;
-    logEl.scrollTop = logEl.scrollHeight;
+    // Set current bulk id to first running job
+    const firstRunning = _submittedJobs.find(j => j.status === 'running') || _submittedJobs[0];
+    _currentBulkId = firstRunning.bulkId;
+
+    logEl.innerHTML += `<div style="color:#a78bfa;margin-top:4px;">⚡ ${_submittedJobs.length} file(s) queued — 100 scans parallel per file, files run one after another.</div>`;
+
+    // Clear staged files so they don't get re-submitted if user adds more files
+    _bulkFileJobs = [];
+    _bulkTargets  = [];
+    _renderFileChips();
+
+    // Show file queue panel
+    renderFileQueuePanel();
+
+    // Start polling for file queue updates (fallback when WebSocket unavailable)
+    startFileQueuePolling();
 }
+
+// Called when a new file is dropped/selected WHILE a scan is already running.
+// Submits it immediately as a new queued bulk job without re-submitting old files.
+async function _queueFileImmediately(job) {
+    const logEl = document.getElementById('bulkStatusLog');
+    // Recover last-used scan settings from the most recently submitted job
+    const lastPayload = _lastBulkPayload || {};
+    const payload = {
+        ...lastPayload,
+        targets:           job.targets,
+        original_filename: job.filename,
+        batch_size:        100,
+    };
+    try {
+        const res  = await fetch('/api/bulk-scan/start', {
+            method:  'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body:    JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!data.success) {
+            if (logEl) logEl.innerHTML += `<div style="color:#ef4444;">✗ ${escHtml(job.name)}: ${escHtml(data.error || 'Unknown error')}</div>`;
+            return;
+        }
+        _submittedJobs.push({
+            name:    job.name,
+            filename: job.filename,
+            targets: job.targets,
+            bulkId:  data.bulk_id,
+            status:  'queued',
+            done:    0,
+            total:   data.total,
+            skipped: data.skipped || 0,
+        });
+        if (logEl) logEl.innerHTML += `<div style="color:#16a34a;">✓ <strong>${escHtml(job.name)}</strong> queued — ${data.total} targets (waiting in server queue)</div>`;
+        renderFileQueuePanel();
+        refreshServerQueue();
+    } catch(err) {
+        if (logEl) logEl.innerHTML += `<div style="color:#ef4444;">✗ ${escHtml(job.name)}: ${escHtml(err.message)}</div>`;
+    }
+}
+
+// ── File Queue Panel ──────────────────────────────────────────
+
+function renderFileQueuePanel() {
+    const panel = document.getElementById('fileQueuePanel');
+    const list  = document.getElementById('fileQueueList');
+    if (!panel || !list || !_submittedJobs.length) return;
+    panel.style.display = '';
+
+    list.innerHTML = _submittedJobs.map(job => {
+        const isRunning   = job.status === 'running';
+        const isQueued    = job.status === 'queued';
+        const isCompleted = job.status === 'completed';
+        const isFailed    = job.status === 'failed';
+        const isStopped   = job.status === 'stopped';
+
+        const pct = job.total > 0 ? Math.min(100, Math.round(job.done / job.total * 100)) : 0;
+
+        let statusBadge = '';
+        if (isRunning)   statusBadge = `<span style="color:#eab308;font-weight:700;font-size:11px;display:flex;align-items:center;gap:4px;white-space:nowrap;"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;border:2px solid rgba(234,179,8,.3);border-top-color:#eab308;animation:spin .7s linear infinite;"></span> Running</span>`;
+        else if (isQueued)    statusBadge = `<span style="color:#a78bfa;font-weight:700;font-size:11px;white-space:nowrap;"><i class="bi bi-clock"></i> Waiting</span>`;
+        else if (isCompleted) statusBadge = `<span style="color:#22c55e;font-weight:700;font-size:11px;white-space:nowrap;"><i class="bi bi-check-circle-fill"></i> Done</span>`;
+        else if (isFailed)    statusBadge = `<span style="color:#ef4444;font-weight:700;font-size:11px;white-space:nowrap;"><i class="bi bi-x-circle-fill"></i> Failed</span>`;
+        else if (isStopped)   statusBadge = `<span style="color:#6b7280;font-weight:700;font-size:11px;white-space:nowrap;"><i class="bi bi-stop-circle-fill"></i> Stopped</span>`;
+
+        const progressBar = (isRunning || isCompleted || isStopped)
+            ? `<div style="margin-top:5px;">
+                   <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--text-muted);margin-bottom:2px;">
+                       <span>${job.done} / ${job.total} scanned</span>
+                       <span>${pct}%  (${job.total - job.done} remaining)</span>
+                   </div>
+                   <div style="height:4px;background:var(--border-color);border-radius:2px;overflow:hidden;">
+                       <div style="height:100%;background:${isCompleted ? '#22c55e' : isStopped ? '#6b7280' : 'var(--accent)'};border-radius:2px;width:${pct}%;transition:width .5s;"></div>
+                   </div>
+               </div>`
+            : '';
+
+        const resumeBtn = isStopped
+            ? `<button onclick="resumeBulkScan('${job.bulkId}', this)"
+                   style="font-size:10px;padding:2px 9px;background:rgba(234,179,8,.12);color:#eab308;
+                          border:1px solid rgba(234,179,8,.3);border-radius:5px;cursor:pointer;font-weight:700;margin-top:6px;">
+                   <i class="bi bi-play-fill"></i> Resume (${job.total - job.done} left)
+               </button>`
+            : '';
+
+        const borderColor = isRunning ? '#eab308' : isCompleted ? '#22c55e' : isQueued ? '#a78bfa' : isStopped ? '#6b7280' : 'transparent';
+        return `<div data-bulk-id="${job.bulkId}"
+                     style="padding:8px 12px;background:var(--bg-card);border:1px solid var(--border-color);
+                            border-radius:8px;border-left:3px solid ${borderColor};">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <span style="font-size:12px;font-weight:600;color:var(--text-main);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">
+                    <i class="bi bi-file-text" style="color:var(--accent);"></i> ${escHtml(job.name)}
+                    <span style="color:var(--text-muted);font-weight:400;">(${job.total} targets)</span>
+                </span>
+                ${statusBadge}
+            </div>
+            ${progressBar}
+            ${resumeBtn}
+        </div>`;
+    }).join('');
+}
+
+async function resumeBulkScan(bulkId, btn) {
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Resuming…'; }
+    try {
+        const res  = await fetch(`/api/bulk-scan/${bulkId}/resume`, { method: 'POST' });
+        const data = await res.json();
+        if (!data.success) {
+            alert('Resume failed: ' + (data.error || 'Unknown error'));
+            if (btn) { btn.disabled = false; btn.innerHTML = '<i class="bi bi-play-fill"></i> Resume'; }
+            return;
+        }
+        // Add the new resumed job to the panel
+        _submittedJobs.push({
+            name:    `resume_${_submittedJobs.find(j => j.bulkId === bulkId)?.name || bulkId}`,
+            filename: data.new_bulk_id,
+            bulkId:  data.new_bulk_id,
+            status:  'queued',
+            done:    0,
+            total:   data.remaining,
+        });
+        const logEl = document.getElementById('bulkStatusLog');
+        if (logEl) logEl.innerHTML += `<div style="color:#eab308;">▶ Resumed: ${data.remaining} targets re-queued (from ${data.original_total} total)</div>`;
+        renderFileQueuePanel();
+        refreshServerQueue();
+        startFileQueuePolling();
+    } catch(err) {
+        alert('Resume error: ' + err.message);
+        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="bi bi-play-fill"></i> Resume'; }
+    }
+}
+
+function updateFileJobStatus(bulkId, updates) {
+    const job = _submittedJobs.find(j => j.bulkId === bulkId);
+    if (!job) return;
+    Object.assign(job, updates);
+    renderFileQueuePanel();
+}
+
+// ── Polling fallback for file queue ──────────────────────────
+
+let _fqPollTimer = null;
+
+function startFileQueuePolling() {
+    if (_fqPollTimer) clearInterval(_fqPollTimer);
+    _fqPollTimer = setInterval(async () => {
+        try {
+            const res  = await fetch('/api/file-queue');
+            const data = await res.json();
+            if (!data.success) return;
+            onFileQueueUpdate(data);
+
+            // Also update progress for currently-running job
+            if (data.current) {
+                updateFileJobStatus(data.current.bulk_id, {
+                    done:   data.current.done,
+                    total:  data.current.targets_count,
+                    status: 'running',
+                });
+            }
+            // Stop polling once all jobs are done
+            const allDone = _submittedJobs.every(j => ['completed','stopped','failed'].includes(j.status));
+            if (allDone) clearInterval(_fqPollTimer);
+        } catch(e) { /* network blip */ }
+    }, 3000);
+}
+
+function onFileQueueUpdate(data) {
+    // Mark current as running
+    if (data.current) {
+        updateFileJobStatus(data.current.bulk_id, {
+            status: 'running',
+            done:   data.current.done || 0,
+            total:  data.current.targets_count,
+        });
+    }
+    // Mark pending (queued) files
+    (data.pending || []).forEach(p => {
+        updateFileJobStatus(p.bulk_id, { status: 'queued' });
+    });
+}
+
+// ── Queue Visualization ───────────────────────────────────────
+function renderQueueViz(items) {
+    const viz  = document.getElementById('queueViz');
+    const body = document.getElementById('queueVizBody');
+    if (!viz || !body) return;
+    viz.style.display = '';
+    const statusConfig = {
+        running:   { cls: '#eab308', icon: 'hourglass-split',   label: 'Running' },
+        waiting:   { cls: '#a78bfa', icon: 'clock',             label: 'Waiting' },
+        completed: { cls: '#22c55e', icon: 'check-circle-fill', label: 'Completed' },
+        failed:    { cls: '#ef4444', icon: 'x-circle-fill',     label: 'Failed (skipped)' },
+        stopped:   { cls: '#6b7280', icon: 'stop-circle-fill',  label: 'Stopped' },
+    };
+    body.innerHTML = items.map(item => {
+        const cfg = statusConfig[item.status] || statusConfig.waiting;
+        const spinner = item.status === 'running'
+            ? `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;
+                            border:2px solid rgba(234,179,8,.3);border-top-color:#eab308;
+                            animation:spin .7s linear infinite;flex-shrink:0;"></span>`
+            : `<i class="bi bi-${cfg.icon}" style="color:${cfg.cls};font-size:12px;"></i>`;
+        return `<div style="display:flex;align-items:center;gap:10px;padding:7px 12px;
+                             border-bottom:1px solid var(--border-color);font-size:12px;">
+            <span style="width:22px;text-align:center;color:var(--text-muted);font-size:11px;">
+                ${item.index + 1}
+            </span>
+            ${spinner}
+            <span style="flex:1;font-family:monospace;color:var(--text-main);
+                         overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                ${item.target}
+            </span>
+            <span style="font-size:11px;font-weight:700;color:${cfg.cls};white-space:nowrap;">
+                ${cfg.label}
+            </span>
+        </div>`;
+    }).join('');
+}
+
+// Per-target queue viz (within the active file)
+window._wbSocket.on('queue_update', (data) => {
+    if (data.bulk_id && data.bulk_id === _currentBulkId) {
+        renderQueueViz(data.items || []);
+    }
+});
+
+// File-level queue updates from server
+window._wbSocket.on('file_queue_update', (data) => {
+    onFileQueueUpdate(data);
+    // Switch queue viz to the currently-running file
+    if (data.current) {
+        _currentBulkId = data.current.bulk_id;
+        document.getElementById('queueViz').style.display = 'none'; // reset; queue_update fills it
+    }
+});
+
+// When a bulk job completes, mark it done in the file queue panel
+window._wbSocket.on('bulk_complete', (data) => {
+    updateFileJobStatus(data.bulk_id, { status: 'completed' });
+    // Also update progress for that file from the server
+    const job = _submittedJobs.find(j => j.bulkId === data.bulk_id);
+    if (job) { job.done = job.total; }
+    renderFileQueuePanel();
+});
+
+// Progress updates to keep file panel bar moving
+window._wbSocket.on('bulk_progress', (data) => {
+    updateFileJobStatus(data.bulk_id, { done: data.done, total: data.total, status: 'running' });
+});
 
 document.getElementById('scanForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1394,8 +1954,9 @@ document.getElementById('scanForm').addEventListener('submit', async (e) => {
 
     // ── Bulk mode branch ──────────────────────────────────────────
     if (_targetMode === 'bulk') {
-        if (!_bulkTargets.length) {
-            alert('No targets parsed. Paste targets or upload a .txt file, then click Parse.');
+        const _totalTargets = _bulkFileJobs.reduce((s, j) => s + j.targets.length, 0) + _bulkTargets.length;
+        if (!_totalTargets) {
+            alert('No targets parsed. Upload a .txt file or paste targets manually.');
             return;
         }
         const extraPayload = {
