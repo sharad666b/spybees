@@ -9,6 +9,83 @@ from typing import Dict, List, Optional, Tuple
 import validators
 
 
+def is_ip_range(target: str) -> bool:
+    """Return True if target looks like an IP, CIDR block, wildcard, or dash-range."""
+    t = target.strip()
+    # CIDR: 1.2.3.4/24
+    if re.match(r'^\d{1,3}(?:\.\d{1,3}){3}/\d{1,2}$', t):
+        return True
+    # Wildcard: 192.168.0.*  or  192.168.*.*
+    if re.match(r'^\d{1,3}(?:\.\d{1,3}){0,2}(?:\.\*)+$', t):
+        return True
+    # Dash range short: 1.2.3.4-50  or full: 1.2.3.4-1.2.3.50
+    if re.match(r'^\d{1,3}(?:\.\d{1,3}){3}-(?:\d{1,3}(?:\.\d{1,3}){3}|\d{1,3})$', t):
+        return True
+    # Single bare IP: 1.2.3.4
+    if re.match(r'^\d{1,3}(?:\.\d{1,3}){3}$', t):
+        return True
+    return False
+
+
+def normalize_ip_target(target: str) -> str:
+    """
+    Normalize an IP range input to a clean CIDR string suitable for network
+    scanners (OpenVAS, nmap).  Returns the original string unchanged if it is
+    not a wildcard or range shorthand.
+
+    Examples:
+        192.168.0.*      →  192.168.0.0/24
+        192.168.*.*      →  192.168.0.0/16
+        10.*.*.*         →  10.0.0.0/8
+        192.168.0.1/24   →  192.168.0.1/24   (unchanged)
+        192.168.0.1      →  192.168.0.1       (unchanged)
+    """
+    t = target.strip()
+    # Wildcard → CIDR
+    m = re.match(r'^(\d{1,3}(?:\.\d{1,3})*)(\.\*)+$', t)
+    if m:
+        octets = m.group(1).split('.')
+        wildcards = t.count('.*')          # count all .* occurrences
+        prefix = (4 - wildcards) * 8
+        full_octets = octets + ['0'] * wildcards
+        return '.'.join(full_octets[:4]) + f'/{prefix}'
+    return t
+
+
+def expand_ip_range(target: str, max_hosts: int = 1024) -> List[str]:
+    """
+    Expand an IP / CIDR / dash-range into a list of 'http://IP' URLs.
+    Capped at max_hosts (default 1024) for safety.
+    """
+    import ipaddress as _ip
+    t = target.strip()
+    hosts: List[str] = []
+    try:
+        if '/' in t:
+            # CIDR
+            for addr in _ip.ip_network(t, strict=False).hosts():
+                hosts.append(f'http://{addr}')
+                if len(hosts) >= max_hosts:
+                    break
+        elif '-' in t:
+            # Dash range
+            left, right = t.rsplit('-', 1)
+            start = _ip.ip_address(left)
+            end = _ip.ip_address(right) if '.' in right else \
+                  _ip.ip_address('.'.join(str(start).split('.')[:3]) + '.' + right)
+            cur = int(start)
+            fin = int(end)
+            while cur <= fin and len(hosts) < max_hosts:
+                hosts.append(f'http://{_ip.ip_address(cur)}')
+                cur += 1
+        else:
+            # Single IP
+            hosts.append(f'http://{_ip.ip_address(t)}')
+    except ValueError:
+        pass
+    return hosts
+
+
 def validate_url(url: str) -> Tuple[bool, str]:
     """
     Validate and normalize URL

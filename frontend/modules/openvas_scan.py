@@ -33,15 +33,38 @@ def run(target: str, engine: ScannerEngine, logger: WebBoxLogger, config: Dict) 
     Connects to local gvmd via Unix socket /run/gvm/gvmd.sock.
     """
     findings: List[Dict] = []
-    parsed = urlparse(target if '://' in target else 'https://' + target)
-    host = parsed.hostname or target
 
-    # OpenVAS requires IP address — resolve hostname
-    try:
-        host_ip = socket.gethostbyname(host)
-        logger.info(f'[openvas] Resolved {host} → {host_ip}')
-    except socket.gaierror:
-        host_ip = host  # fallback: try as-is
+    # Strip scheme so we work with the raw host/range string
+    import re as _re
+    _raw = target.strip()
+    _raw = _re.sub(r'^https?://', '', _raw).rstrip('/')
+
+    # Detect CIDR / wildcard / dash-range BEFORE urlparse so that
+    # urlparse can't eat the /prefix (it treats /24 as a URL path).
+    _is_range = bool(_re.match(
+        r'^\d{1,3}(?:\.\d{1,3}){0,3}(?:/\d{1,2}|(?:\.\*)+|-\S+)?$', _raw
+    ))
+
+    if _is_range:
+        host_ip = _raw          # pass CIDR / range straight to gvmd
+        host    = _raw          # keep `host` defined for use later in the function
+        # Calculate host count for display
+        try:
+            import ipaddress as _ipmod
+            _net = _ipmod.ip_network(host_ip, strict=False)
+            _hcount = _net.num_addresses - 2 if _net.prefixlen < 32 else 1
+            logger.info(f'[openvas] Range/CIDR target: {host_ip} ({_hcount} hosts)')
+        except Exception:
+            logger.info(f'[openvas] Using range/CIDR target directly: {host_ip}')
+    else:
+        parsed = urlparse(target if '://' in target else 'https://' + target)
+        host = parsed.hostname or target
+        # OpenVAS requires IP address — resolve hostname
+        try:
+            host_ip = socket.gethostbyname(host)
+            logger.info(f'[openvas] Resolved {host} → {host_ip}')
+        except socket.gaierror:
+            host_ip = host  # fallback: try as-is
 
     # Check if gvmd Unix socket exists
     if not os.path.exists(OPENVAS_SOCK):
@@ -83,10 +106,10 @@ def run(target: str, engine: ScannerEngine, logger: WebBoxLogger, config: Dict) 
                 logger.error('[openvas] No scan config found')
                 return findings
 
-            # Create target — hosts must be a list of IPs
-            logger.info(f'[openvas] Creating scan target for {host} ({host_ip})')
+            # Create target — hosts can be an IP, CIDR, or range
+            logger.info(f'[openvas] Creating scan target: {host_ip}')
             target_res = gmp.create_target(
-                name=f'webbox_{host}_{int(time.time())}',
+                name=f'webbox_{host_ip}_{int(time.time())}',
                 hosts=[host_ip],
                 port_range='T:1-1024,T:8080,T:8443,T:8888',
             )
@@ -113,8 +136,11 @@ def run(target: str, engine: ScannerEngine, logger: WebBoxLogger, config: Dict) 
             gmp.start_task(task_id)
             logger.info(f'[openvas] Scan task {task_id} started')
 
-            # Poll until done (max 30 min)
-            findings = _poll_and_collect(gmp, task_id, host, logger, timeout=1800)
+            # Poll until done (max 30 min) — pass stop_event so the stop
+            # button actually tells gvmd to halt the running task.
+            stop_event = config.get('stop_event') if config else None
+            findings = _poll_and_collect(gmp, task_id, host, logger,
+                                         timeout=1800, stop_event=stop_event)
 
             # Cleanup
             try:
@@ -134,14 +160,69 @@ def run(target: str, engine: ScannerEngine, logger: WebBoxLogger, config: Dict) 
 
 
 def _poll_and_collect(gmp, task_id: str, host: str,
-                      logger: WebBoxLogger, timeout: int = 1800) -> List[Dict]:
+                      logger: WebBoxLogger, timeout: int = 1800,
+                      stop_event=None) -> List[Dict]:
     findings: List[Dict] = []
     import xml.etree.ElementTree as ET
 
     elapsed = 0
-    poll_interval = 30
+    poll_interval = 30   # seconds between gvmd status polls
+    tick          = 2    # seconds per stop-event check tick
+
+    def _interruptible_sleep(seconds):
+        """Sleep in small ticks so stop_event is checked frequently."""
+        for _ in range(int(seconds / tick)):
+            if stop_event and stop_event.is_set():
+                return
+            time.sleep(tick)
+
+    def _kill_orphan_openvas_procs():
+        """Kill any leftover 'openvas: testing' child processes.
+        gvmd marks the task stopped but does NOT kill its spawned scanners,
+        which keep running at 100% CPU until killed explicitly."""
+        import subprocess as _sp
+        try:
+            result = _sp.run(
+                ['pgrep', '-f', 'openvas: testing'],
+                capture_output=True, text=True
+            )
+            pids = result.stdout.strip().split()
+            if pids:
+                _sp.run(['kill', '-9'] + pids, capture_output=True)
+                logger.info(f'[openvas] Killed {len(pids)} orphan scanner process(es)')
+        except Exception as _ke:
+            logger.warning(f'[openvas] Could not kill orphan scanners: {_ke}')
+
+    def _wait_for_gvmd_stop(wait_timeout=120):
+        """Poll gvmd until it confirms the task is no longer Running,
+        then kill any orphaned scanner child processes."""
+        logger.info('[openvas] Waiting for gvmd to confirm task stopped…')
+        for _ in range(wait_timeout // tick):
+            try:
+                st = gmp.get_task(task_id).find('.//status')
+                if st is not None and st.text in ('Stopped', 'Interrupted', 'Done'):
+                    logger.info(f'[openvas] gvmd confirmed: {st.text}')
+                    _kill_orphan_openvas_procs()
+                    return
+            except Exception:
+                pass
+            time.sleep(tick)
+        # Timeout — kill orphans anyway
+        _kill_orphan_openvas_procs()
+        logger.warning('[openvas] gvmd did not confirm stop within timeout')
 
     while elapsed < timeout:
+        # Check stop event every tick — don't wait a full poll_interval
+        if stop_event and stop_event.is_set():
+            logger.info(f'[openvas] Stop requested — sending stop_task to gvmd ({task_id})')
+            try:
+                gmp.stop_task(task_id)
+            except Exception as e:
+                logger.warning(f'[openvas] Could not stop task: {e}')
+            # Wait until gvmd actually stops (releases CPU)
+            _wait_for_gvmd_stop()
+            break
+
         try:
             status_res = gmp.get_task(task_id)
             status = status_res.find('.//status')
@@ -155,11 +236,12 @@ def _poll_and_collect(gmp, task_id: str, host: str,
             if status_text in ('Done', 'Stopped', 'Interrupted'):
                 break
 
-            time.sleep(poll_interval)
+            # Interruptible sleep — wakes up every 2s to check stop_event
+            _interruptible_sleep(poll_interval)
             elapsed += poll_interval
         except Exception as e:
             logger.warning(f'[openvas] Poll error: {e}')
-            time.sleep(poll_interval)
+            _interruptible_sleep(poll_interval)
             elapsed += poll_interval
 
     # Retrieve results

@@ -63,6 +63,13 @@ from urllib.parse import urlparse
 from flask import Flask, render_template, request, jsonify, send_file, redirect, url_for, flash, Response
 from flask_socketio import SocketIO, emit
 
+try:
+    import psutil as _psutil
+    _PSUTIL_OK = True
+except ImportError:
+    _psutil = None
+    _PSUTIL_OK = False
+
 # Add parent directory to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -86,6 +93,31 @@ active_scans = {}
 scan_history = []
 stop_events  = {}   # scan_id -> threading.Event  (set to stop a scan)
 MAX_LOG_LINES = 200  # max log lines stored per scan
+
+# ── System metrics broadcaster ─────────────────────────────────────────────────
+_metrics_thread_started = False
+_metrics_thread_lock = threading.Lock()
+
+
+def _metrics_broadcaster():
+    """Background task: emit system_metrics to all clients every second."""
+    if not _PSUTIL_OK:
+        return
+    while True:
+        try:
+            cpu = _psutil.cpu_percent(interval=1)  # blocks ~1 s (the poll interval)
+            vm = _psutil.virtual_memory()
+            socketio.emit('system_metrics', {
+                'cpu':          round(cpu, 1),
+                'ram':          round(vm.percent, 1),
+                'ram_used_gb':  round(vm.used  / (1024 ** 3), 2),
+                'ram_total_gb': round(vm.total / (1024 ** 3), 2),
+                'cpu_cores':    _psutil.cpu_count(logical=False) or 1,
+                'cpu_threads':  _psutil.cpu_count(logical=True)  or 1,
+            })
+        except Exception:
+            import time as _time
+            _time.sleep(1)
 
 # Bulk scan state
 bulk_jobs = {}  # bulk_id -> { targets, done, total, errors, status, scan_ids }
@@ -260,6 +292,76 @@ def start_scan():
             'auto_pentest':     data.get('auto_pentest', False),
         }
 
+        # ── IP range / CIDR / wildcard / single-IP handling ──────────────────
+        if target and utils.is_ip_range(target):
+            # Normalise wildcard (192.168.0.*) → CIDR (192.168.0.0/24)
+            normalized_range = utils.normalize_ip_target(target)
+
+            # Wildcards and CIDRs are passed as a SINGLE scan target so that
+            # network scanners (OpenVAS, nmap) receive the whole subnet as one
+            # job.  Dash-ranges (1.2.3.1-50) are still expanded to bulk jobs.
+            is_dash_range = re.match(
+                r'^\d{1,3}(?:\.\d{1,3}){3}-(?:\d{1,3}(?:\.\d{1,3}){3}|\d{1,3})$',
+                target.strip()
+            )
+            if not is_dash_range:
+                # Single scan — bypass validate_url, pass CIDR/IP directly
+                scan_id = f"scan_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+                scan_info = {
+                    'id': scan_id, 'target': normalized_range, 'profile': profile,
+                    'status': 'running', 'start_time': datetime.now().isoformat(),
+                    'findings_count': 0, 'modules': modules if modules else None,
+                    'findings': [], 'log': [],
+                    'idor_mode': idor_config.get('idor_mode', 'passive'),
+                }
+                active_scans[scan_id] = scan_info
+                scan_history.append(scan_info)
+                stop_evt = threading.Event()
+                stop_events[scan_id] = stop_evt
+                thread = threading.Thread(
+                    target=run_scan_background,
+                    args=(scan_id, normalized_range, profile, modules, idor_config, stop_evt)
+                )
+                thread.daemon = True
+                thread.start()
+                return jsonify({
+                    'success': True, 'scan_id': scan_id,
+                    'message': f'Scan started for {normalized_range}',
+                })
+
+            # Dash-range → expand to individual IPs → bulk scan
+            expanded = utils.expand_ip_range(target)
+            if not expanded:
+                return jsonify({'success': False, 'error': f'Could not expand IP range: {target}'}), 400
+            bulk_id = f"bulk_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}"
+            queue_items = [{'index': i, 'target': t, 'status': 'waiting', 'scan_id': None}
+                           for i, t in enumerate(expanded)]
+            bulk_jobs[bulk_id] = {
+                'id': bulk_id, 'targets': expanded, 'profile': profile,
+                'modules': modules, 'idor_config': idor_config,
+                'total': len(expanded), 'done': 0, 'skipped': [],
+                'errors': [], 'scan_ids': [], 'status': 'queued',
+                'started': datetime.now().isoformat(),
+                'original_filename': target,
+                'queue_items': queue_items, 'batch_size': 10,
+            }
+            file_upload_history.append({
+                'filename': target, 'upload_time': datetime.now().isoformat(),
+                'bulk_id': bulk_id, 'targets_count': len(expanded),
+                'status': 'queued', 'start_time': datetime.now().isoformat(),
+                'end_time': None, 'duration': None,
+            })
+            stop_evt = threading.Event()
+            stop_events[bulk_id] = stop_evt
+            _enqueue_file(bulk_id)
+            _save_bulk_jobs()
+            return jsonify({
+                'success': True, 'bulk_id': bulk_id,
+                'is_ip_range': True, 'total': len(expanded),
+                'message': f'IP range {target} expanded to {len(expanded)} hosts',
+            })
+        # ─────────────────────────────────────────────────────────────────────
+
         is_valid, normalized_target = utils.validate_url(target)
         if not is_valid:
             return jsonify({'success': False, 'error': 'Invalid target URL'}), 400
@@ -355,6 +457,40 @@ def run_scan_background(scan_id, target, profile, modules, idor_config=None, sto
                 except Exception as e:
                     logger.error(f"Pentest report error: {e}")
 
+            # ── Auto-save CSV for IP range scans ──────────────────────────
+            # Each IP range scan gets its own CSV saved alongside the report.
+            # File name: ip_range_<sanitized_range>_<timestamp>.csv
+            if rdir and utils.is_ip_range(re.sub(r'^https?://', '', target).rstrip('/')):
+                try:
+                    _range_raw   = re.sub(r'^https?://', '', target).rstrip('/')
+                    _range_safe  = re.sub(r'[/\\*]', '_', _range_raw)  # e.g. 192.168.0.0_24
+                    _ts          = datetime.now().strftime('%Y%m%d_%H%M%S')
+                    _csv_path    = os.path.join(rdir, f'ip_range_{_range_safe}_{_ts}.csv')
+                    _all_findings = results.get('findings', [])
+                    with open(_csv_path, 'w', newline='', encoding='utf-8') as _cf:
+                        _writer = csv.writer(_cf)
+                        _writer.writerow([
+                            'ip_host', 'severity', 'title', 'description',
+                            'module', 'port', 'url', 'cvss', 'timestamp'
+                        ])
+                        for _f in _all_findings:
+                            _writer.writerow([
+                                _f.get('ip', _f.get('host', _range_raw)),
+                                _f.get('severity', ''),
+                                _f.get('title', ''),
+                                _f.get('description', ''),
+                                _f.get('module', ''),
+                                _f.get('port', ''),
+                                _f.get('url', ''),
+                                _f.get('cvss', ''),
+                                _f.get('timestamp', ''),
+                            ])
+                    logger.success(f"IP range CSV: {_csv_path}")
+                    active_scans[scan_id]['ip_range_csv'] = _csv_path
+                except Exception as _ce:
+                    logger.error(f"IP range CSV save error: {_ce}")
+            # ──────────────────────────────────────────────────────────────
+
             exploited = results.get('exploited_count', 0)
             fc        = len(results.get('findings', []))
             fp_count  = results.get('false_positive_count', 0)
@@ -378,6 +514,7 @@ def run_scan_background(scan_id, target, profile, modules, idor_config=None, sto
             # Update scanned-hosts cache so future skip_existing checks are instant
             _cache_add_host(active_scans[scan_id].get('target', ''))
 
+            _ip_range_csv = active_scans[scan_id].get('ip_range_csv')
             socketio.emit('scan_completed', {
                 'scan_id':              scan_id,
                 'findings_count':       fc,
@@ -387,6 +524,8 @@ def run_scan_background(scan_id, target, profile, modules, idor_config=None, sto
                 'unverified_count':     un_count,
                 'report_dir':           rdir,
                 'pentest_report':       os.path.basename(pentest_rpt) if pentest_rpt else None,
+                'ip_range_csv':         os.path.basename(_ip_range_csv) if _ip_range_csv else None,
+                'ip_range_csv_dir':     os.path.basename(rdir) if (rdir and _ip_range_csv) else None,
             })
 
             # ── AI post-scan analysis (only for AI-chat-initiated scans) ──
@@ -1047,6 +1186,19 @@ def list_bulk_scans():
     return jsonify({'success': True, 'bulk_jobs': [_serialise_job(j) for j in bulk_jobs.values()]})
 
 
+@app.route('/api/bulk-scan/<bulk_id>/delete', methods=['POST'])
+def delete_bulk_scan(bulk_id):
+    """Remove a stopped/incomplete bulk job entry from the in-memory list."""
+    job = bulk_jobs.get(bulk_id)
+    if not job:
+        return jsonify({'success': False, 'error': 'Bulk job not found'}), 404
+    if job.get('status') == 'running':
+        return jsonify({'success': False, 'error': 'Cannot delete a running job — stop it first'}), 400
+    bulk_jobs.pop(bulk_id, None)
+    stop_events.pop(bulk_id, None)
+    return jsonify({'success': True})
+
+
 @app.route('/api/file-queue')
 def get_file_queue():
     """Return the current file-level queue state for polling fallback."""
@@ -1499,6 +1651,17 @@ def api_viz_findings(report_name):
     return jsonify({'success': True, 'findings': findings, 'count': len(findings)})
 
 
+@app.route('/api/reports/<path:report_name>/download-csv/<filename>')
+def download_ip_range_csv(report_name, filename):
+    """Download an auto-saved IP range CSV from a report folder."""
+    base_dir = Path(__file__).parent.parent
+    csv_path = base_dir / 'reports' / report_name / filename
+    if not csv_path.exists():
+        return jsonify({'error': 'CSV not found'}), 404
+    return send_file(str(csv_path), mimetype='text/csv',
+                     as_attachment=True, download_name=filename)
+
+
 @app.route('/api/visualizations/<path:report_name>/export/<fmt>')
 def api_viz_export(report_name, fmt):
     """Export report findings as csv, json, or html."""
@@ -1521,13 +1684,42 @@ def api_viz_export(report_name, fmt):
         )
 
     if fmt == 'csv':
+        def _extract_url(finding):
+            """Extract a clean URL from the finding — checks dedicated url
+            field first, then parses it out of the description if present."""
+            # 1. Dedicated url field
+            if finding.get('url'):
+                return finding['url']
+            # 2. Parse "URL: <url>" pattern from description
+            desc = finding.get('description', '')
+            m = re.search(r'URL:\s*(https?://\S+)', desc)
+            if m:
+                return m.group(1).rstrip('|').strip()
+            # 3. Bare URL anywhere in description
+            m = re.search(r'https?://[^\s|,]+', desc)
+            if m:
+                return m.group(0).strip()
+            return ''
+
+        def _clean_description(finding):
+            """Return description with the 'URL: <url>' prefix removed so
+            it doesn't duplicate what is now in the url column."""
+            desc = finding.get('description', '')
+            # Remove leading "URL: <url> | " or "URL: <url>\n"
+            desc = re.sub(r'^URL:\s*https?://\S+\s*\|?\s*', '', desc).strip()
+            return desc
+
         out = io.StringIO()
         writer = csv.writer(out)
-        writer.writerow(['severity', 'title', 'description', 'module', 'timestamp'])
+        writer.writerow(['severity', 'title', 'url', 'description', 'module', 'timestamp'])
         for f in findings:
             writer.writerow([
-                f.get('severity', ''), f.get('title', ''),
-                f.get('description', ''), f.get('module', ''), f.get('timestamp', '')
+                f.get('severity', ''),
+                f.get('title', ''),
+                _extract_url(f),
+                _clean_description(f),
+                f.get('module', ''),
+                f.get('timestamp', ''),
             ])
         return Response(
             out.getvalue(),
@@ -1671,6 +1863,26 @@ def _get_ai():
 @app.route('/ai')
 def ai_page():
     return render_template('ai_assistant.html')
+
+
+@app.route('/api/system/metrics')
+def api_system_metrics():
+    """One-shot system metrics snapshot (used on initial page load)."""
+    if not _PSUTIL_OK:
+        return jsonify({'error': 'psutil not available'}), 503
+    try:
+        cpu = _psutil.cpu_percent(interval=0.1)
+        vm = _psutil.virtual_memory()
+        return jsonify({
+            'cpu':          round(cpu, 1),
+            'ram':          round(vm.percent, 1),
+            'ram_used_gb':  round(vm.used  / (1024 ** 3), 2),
+            'ram_total_gb': round(vm.total / (1024 ** 3), 2),
+            'cpu_cores':    _psutil.cpu_count(logical=False) or 1,
+            'cpu_threads':  _psutil.cpu_count(logical=True)  or 1,
+        })
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
 
 
 @app.route('/api/ai/status')
@@ -2163,7 +2375,7 @@ def _fire_webhooks(severity: str, title: str, scan_id: str):
             secret = hook.get('secret', '')
             if secret:
                 sig = hmac.new(secret.encode(), payload, hashlib.sha256).hexdigest()
-                req.add_header('X-HexaVault-Signature', f'sha256={sig}')
+                req.add_header('X-WebBox-Signature', f'sha256={sig}')
             urllib.request.urlopen(req, timeout=5)
         except Exception:
             pass
@@ -2386,6 +2598,94 @@ def api_all_findings():
     ))
 
     return jsonify({'success': True, 'findings': all_findings, 'count': len(all_findings)})
+
+
+@app.route('/api/findings/export/burp')
+def export_findings_burp_xml():
+    """Export findings as Burp Suite XML for import into Burp Pro."""
+    import xml.etree.ElementTree as ET
+    from xml.dom import minidom
+    from datetime import datetime, timezone
+
+    severity_filter   = request.args.get('severity', '').strip().lower()
+    status_filter     = request.args.get('status', '').strip().lower()
+    domain_filter     = request.args.get('domain', '').strip().lower()
+    val_filter        = request.args.get('validation_status', '').strip().lower()
+
+    reports = _load_all_reports()
+    findings = []
+    for rpt in reports:
+        domain = _extract_domain(rpt.get('target', ''))
+        if domain_filter and domain_filter not in domain.lower():
+            continue
+        for idx, f in enumerate(rpt.get('findings', [])):
+            entry = dict(f)
+            entry['scan_id']     = rpt.get('_name', '')
+            entry['target']      = rpt.get('target', '')
+            entry['domain']      = domain
+            entry['finding_idx'] = idx
+            entry.setdefault('status', 'open')
+            entry.setdefault('validation_status', 'unverified')
+            if severity_filter and entry.get('severity', '').lower() != severity_filter:
+                continue
+            if status_filter and entry.get('status', '').lower() != status_filter:
+                continue
+            if val_filter and entry.get('validation_status', 'unverified') != val_filter:
+                continue
+            findings.append(entry)
+
+    # Map severities to Burp format
+    sev_map = {'critical': 'High', 'high': 'High', 'medium': 'Medium', 'low': 'Low', 'info': 'Information'}
+    conf_map = {'true_positive': 'Certain', 'unverified': 'Tentative', 'false_positive': 'False positive'}
+
+    now_str = datetime.now(timezone.utc).strftime('%a %b %d %H:%M:%S GMT %Y')
+    issues_el = ET.Element('issues', attrib={'burpVersion': '2023.10', 'exportTime': now_str})
+
+    for serial, f in enumerate(findings, start=1):
+        issue = ET.SubElement(issues_el, 'issue')
+        ET.SubElement(issue, 'serialNumber').text = str(serial)
+        ET.SubElement(issue, 'type').text = '0x00100300'
+        ET.SubElement(issue, 'name').text = f.get('title', 'Unknown Finding')
+        target = f.get('target', '')
+        ET.SubElement(issue, 'host', attrib={'ip': ''}).text = target
+        path_val = '/'
+        try:
+            from urllib.parse import urlparse
+            parsed = urlparse(f.get('url') or target)
+            path_val = parsed.path or '/'
+        except Exception:
+            pass
+        ET.SubElement(issue, 'path').text = path_val
+        ET.SubElement(issue, 'location').text = f.get('url') or target
+        ET.SubElement(issue, 'severity').text = sev_map.get(f.get('severity', 'info').lower(), 'Information')
+        ET.SubElement(issue, 'confidence').text = conf_map.get(f.get('validation_status', 'unverified'), 'Tentative')
+        desc = f.get('description', '') or ''
+        module = f.get('module', '') or ''
+        scan_id = f.get('scan_id', '') or ''
+        ET.SubElement(issue, 'issueBackground').text = desc
+        ET.SubElement(issue, 'issueDetail').text = (
+            f"Module: {module}\nScan: {scan_id}\n"
+            f"Confidence Score: {f.get('confidence_score', 'N/A')}\n"
+            f"Validation: {f.get('validation_status', 'unverified')}\n"
+            + (f"Evidence: {f.get('evidence', '')}" if f.get('evidence') else '')
+        )
+        ET.SubElement(issue, 'remediationBackground').text = f.get('remediation', '') or ''
+
+    xml_str = minidom.parseString(ET.tostring(issues_el, encoding='unicode')).toprettyxml(indent='  ')
+    # Remove the extra XML declaration added by toprettyxml (we add our own)
+    lines = xml_str.split('\n')
+    if lines[0].startswith('<?xml'):
+        lines = lines[1:]
+    xml_out = '<?xml version="1.0"?>\n' + '\n'.join(lines)
+
+    from flask import Response
+    timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    filename = f'burp_findings_{timestamp}.xml'
+    return Response(
+        xml_out,
+        mimetype='application/xml',
+        headers={'Content-Disposition': f'attachment; filename="{filename}"'}
+    )
 
 
 @app.route('/api/scan/<scan_id>/findings/<int:idx>/status', methods=['PATCH'])
@@ -2644,6 +2944,28 @@ def api_schedules_delete(sch_id):
 # Tool-wise export
 # ---------------------------------------------------------------------------
 
+def _extract_finding_url(finding):
+    """Extract a clean URL from a finding — dedicated field first,
+    then parsed from 'URL: <url>' pattern in the description."""
+    if finding.get('url'):
+        return finding['url']
+    desc = finding.get('description', '')
+    m = re.search(r'URL:\s*(https?://\S+)', desc)
+    if m:
+        return m.group(1).rstrip('|').strip()
+    m = re.search(r'https?://[^\s|,]+', desc)
+    if m:
+        return m.group(0).strip()
+    return ''
+
+def _clean_finding_description(finding):
+    """Return description with the leading 'URL: <url> | ' prefix stripped
+    since the URL is now in its own column."""
+    desc = finding.get('description', '')
+    desc = re.sub(r'^URL:\s*https?://\S+\s*\|?\s*', '', desc).strip()
+    return desc
+
+
 def _all_reports_findings(targets_filter=None):
     """Yield (target, scan_date, scan_time, finding) for every finding across all reports.
 
@@ -2767,7 +3089,8 @@ def api_export_tool_csv(tool_name):
             'scan_time':    scan_time,
             'severity':     finding.get('severity', ''),
             'title':        finding.get('title', ''),
-            'description':  finding.get('description', ''),
+            'url':          _extract_finding_url(finding),
+            'description':  _clean_finding_description(finding),
             'module':       finding.get('module', ''),
             'status':       finding.get('status', ''),
             'cvss_score':   finding.get('cvss_score', ''),
@@ -2818,7 +3141,8 @@ def api_export_tool_csv_by_targets(tool_name):
             'scan_time':   scan_time,
             'severity':    finding.get('severity', ''),
             'title':       finding.get('title', ''),
-            'description': finding.get('description', ''),
+            'url':         _extract_finding_url(finding),
+            'description': _clean_finding_description(finding),
             'module':      finding.get('module', ''),
             'status':      finding.get('status', ''),
             'cvss_score':  finding.get('cvss_score', ''),
@@ -2907,7 +3231,12 @@ def api_export_all_tools_csv():
 
 @socketio.on('connect')
 def handle_connect():
+    global _metrics_thread_started
     emit('connected', {'message': 'Connected to WebBox'})
+    with _metrics_thread_lock:
+        if not _metrics_thread_started:
+            socketio.start_background_task(_metrics_broadcaster)
+            _metrics_thread_started = True
 
 
 @socketio.on('subscribe_scan')

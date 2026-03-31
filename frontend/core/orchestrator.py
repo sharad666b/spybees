@@ -59,6 +59,8 @@ class ScanOrchestrator:
 
         self.target = normalized_target
         self.scan_results['target'] = normalized_target
+        # Make stop_event available to modules (e.g. openvas_scan) via config
+        self.config['stop_event'] = stop_event
         self.scan_results['profile'] = profile
         self.scan_results['start_time'] = datetime.now().isoformat()
 

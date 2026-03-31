@@ -182,10 +182,10 @@
                                 <i class="bi bi-link-45deg" style="color:var(--accent)"></i>
                             </span>
                             <input type="text" class="form-control" id="target" name="target"
-                                   placeholder="https://example.com"
+                                   placeholder="https://example.com  or  192.168.1.0/24"
                                    style="border-color:var(--border-color);font-size:14px;">
                         </div>
-                        <div class="form-text mt-1">Enter the full URL of the target web application</div>
+                        <div class="form-text mt-1">Enter a URL, single IP, or IP range — CIDR (<code>192.168.1.0/24</code>) or dash (<code>192.168.1.1-50</code>). Ranges auto-run as bulk scans (max 1024 hosts).</div>
                     </div>
 
                     <!-- Bulk mode -->
@@ -1107,6 +1107,10 @@
                    style="display:none;background:linear-gradient(135deg,#dc2626,#7c3aed);">
                     <i class="bi bi-file-earmark-bar-graph-fill"></i> Full Pentest Report
                 </a>
+                <a id="modalIPRangeCsvBtn" href="#" class="btn-wb btn-wb-sm"
+                   style="display:none;background:linear-gradient(135deg,#16a34a,#15803d);">
+                    <i class="bi bi-filetype-csv"></i> Download IP Range CSV
+                </a>
             </div>
         </div>
     </div>
@@ -1952,6 +1956,48 @@ document.getElementById('scanForm').addEventListener('submit', async (e) => {
         return;
     }
 
+    // ── IP Range branch (single-target input that is a CIDR / dash-range) ──
+    if (_targetMode === 'single') {
+        const _rawTarget = (fd.get('target') || '').trim();
+        const _ipHosts = expandIPRange(_rawTarget);
+        if (_ipHosts && _ipHosts.length > 0) {
+            const extraPayload = {
+                cookie:           fd.get('cookie')        || null,
+                proxy:            fd.get('proxy')         || null,
+                rate_limit:       fd.get('rate_limit'),
+                threads:          fd.get('threads'),
+                idor_mode:        fd.get('idor_mode')     || 'passive',
+                idor_cookie_a:    fd.get('idor_cookie_a') || '',
+                idor_cookie_b:    fd.get('idor_cookie_b') || '',
+                idor_header_a:    fd.get('idor_header_a') || '',
+                idor_header_b:    fd.get('idor_header_b') || '',
+                owasp_categories: (fd.get('profile') === 'owasp') ? getSelectedOwaspCategories() : [],
+                owasp_payloads:   getOwaspPayloads(),
+                auto_pentest:     document.getElementById('auto_pentest')?.checked || false,
+            };
+            // Temporarily inject expanded IPs into _bulkTargets and run as bulk
+            const _savedBulkTargets = _bulkTargets;
+            const _savedFileJobs    = _bulkFileJobs;
+            _bulkTargets  = _ipHosts;
+            _bulkFileJobs = [];
+            // Show bulk progress area
+            document.getElementById('bulkTargetSection').style.display = '';
+            document.getElementById('singleTargetSection').style.display = 'none';
+            document.getElementById('modeSingle').classList.remove('active-mode-btn');
+            document.getElementById('modeBulk').classList.add('active-mode-btn');
+            _targetMode = 'bulk';
+            const logEl = document.getElementById('bulkStatusLog');
+            const progressArea = document.getElementById('bulkProgressArea');
+            if (logEl) logEl.innerHTML = `<div style="color:var(--accent);">&#128269; Expanding IP range <strong>${escHtml(_rawTarget)}</strong> → ${_ipHosts.length} hosts…</div>`;
+            if (progressArea) progressArea.style.display = '';
+            await runBulkScans(fd.get('profile'), selectedModules, extraPayload);
+            // Restore after submission
+            _bulkTargets  = _savedBulkTargets;
+            _bulkFileJobs = _savedFileJobs;
+            return;
+        }
+    }
+
     // ── Bulk mode branch ──────────────────────────────────────────
     if (_targetMode === 'bulk') {
         const _totalTargets = _bulkFileJobs.reduce((s, j) => s + j.targets.length, 0) + _bulkTargets.length;
@@ -2035,6 +2081,7 @@ function openProgressModal(target, profile, scanId) {
     document.getElementById('modalStatusBadge').className = 'sev-badge status-running';
     document.getElementById('modalStatusBadge').innerHTML = '<i class="bi bi-hourglass-split"></i> Running';
     document.getElementById('modalReportBtn').style.display = 'none';
+    document.getElementById('modalIPRangeCsvBtn').style.display = 'none';
     new bootstrap.Modal(document.getElementById('scanProgressModal')).show();
 }
 
@@ -2117,6 +2164,14 @@ function subscribeToScan(scanId) {
             }
             if (data.exploited_count !== undefined) {
                 addModalLog('success', `⚡ Auto Exploitation: ${data.exploited_count} finding(s) exploited`, '');
+            }
+        }
+        if (data.ip_range_csv && data.ip_range_csv_dir) {
+            const csvBtn = document.getElementById('modalIPRangeCsvBtn');
+            if (csvBtn) {
+                csvBtn.href = '/api/reports/' + data.ip_range_csv_dir + '/download-csv/' + data.ip_range_csv;
+                csvBtn.style.display = '';
+                addModalLog('success', `📊 IP Range CSV saved: ${data.ip_range_csv}`, '');
             }
         }
     }
@@ -2242,6 +2297,61 @@ function resumeActiveScan() {
             });
             subscribeToScan(s.id);
         });
+}
+
+// ── IP Range helpers ─────────────────────────────────────────────────────────
+function _ipToNum(ip) {
+    return ip.split('.').reduce((acc, o) => ((acc << 8) | parseInt(o, 10)) >>> 0, 0);
+}
+function _numToIp(n) {
+    return [(n >>> 24) & 0xFF, (n >>> 16) & 0xFF, (n >>> 8) & 0xFF, n & 0xFF].join('.');
+}
+/**
+ * expandIPRange(input) → ['http://1.2.3.4', ...] or null if not an IP range.
+ * Supports: CIDR (1.2.3.0/24), dash-short (1.2.3.1-50), dash-full (1.2.3.1-1.2.3.50), single IP.
+ * Capped at 1024 hosts.
+ */
+function expandIPRange(input) {
+    const MAX = 1024;
+    const s = (input || '').trim();
+    // CIDR
+    const cidr = s.match(/^(\d{1,3}(?:\.\d{1,3}){3})\/(\d{1,2})$/);
+    if (cidr) {
+        const prefix = parseInt(cidr[2], 10);
+        if (prefix < 1 || prefix > 32) return null;
+        const base = _ipToNum(cidr[1]) & ((0xFFFFFFFF << (32 - prefix)) >>> 0);
+        const count = Math.pow(2, 32 - prefix);
+        const ips = [];
+        for (let i = 1; i < count - 1 && ips.length < MAX; i++)
+            ips.push('http://' + _numToIp((base + i) >>> 0));
+        return ips.length ? ips : null;
+    }
+    // Dash range full: 1.2.3.1-1.2.3.50
+    const dashFull = s.match(/^(\d{1,3}(?:\.\d{1,3}){3})-(\d{1,3}(?:\.\d{1,3}){3})$/);
+    if (dashFull) {
+        let cur = _ipToNum(dashFull[1]), end = _ipToNum(dashFull[2]);
+        if (cur > end) return null;
+        const ips = [];
+        for (; cur <= end && ips.length < MAX; cur++)
+            ips.push('http://' + _numToIp(cur));
+        return ips.length ? ips : null;
+    }
+    // Dash range short: 1.2.3.1-50
+    const dashShort = s.match(/^(\d{1,3}(?:\.\d{1,3}){3})-(\d{1,3})$/);
+    if (dashShort) {
+        const parts = dashShort[1].split('.');
+        const start = parseInt(parts[3], 10), end = parseInt(dashShort[2], 10);
+        if (start > end || end > 255) return null;
+        const base = parts.slice(0, 3).join('.');
+        const ips = [];
+        for (let i = start; i <= end && ips.length < MAX; i++)
+            ips.push('http://' + base + '.' + i);
+        return ips.length ? ips : null;
+    }
+    // Single bare IP
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(s))
+        return ['http://' + s];
+    return null;
 }
 
 function stopActiveScan() {
