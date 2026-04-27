@@ -248,43 +248,82 @@ def _poll_and_collect(gmp, task_id: str, host: str,
     try:
         results_res = gmp.get_results(task_id=task_id)
         for result_el in results_res.findall('.//result'):
-            name_el    = result_el.find('name')
-            desc_el    = result_el.find('description')
-            host_el    = result_el.find('host')
-            port_el    = result_el.find('port')
-            severity_el= result_el.find('severity')
-            nvt_el     = result_el.find('nvt')
+            name_el     = result_el.find('name')
+            desc_el     = result_el.find('description')
+            host_el     = result_el.find('host')
+            port_el     = result_el.find('port')
+            severity_el = result_el.find('severity')
+            threat_el   = result_el.find('threat')
+            nvt_el      = result_el.find('nvt')
 
-            name      = name_el.text      if name_el    is not None else 'Unknown'
-            desc      = desc_el.text      if desc_el    is not None else ''
-            rhost     = host_el.text      if host_el    is not None else host
-            port      = port_el.text      if port_el    is not None else ''
-            cvss_str  = severity_el.text  if severity_el is not None else '0'
-            oid       = nvt_el.get('oid', '') if nvt_el  is not None else ''
+            name     = (name_el.text    or '').strip() if name_el    is not None else 'Unknown'
+            desc     = (desc_el.text    or '').strip() if desc_el    is not None else ''
+            rhost    = (host_el.text    or '').strip() if host_el    is not None else host
+            port     = (port_el.text    or '').strip() if port_el    is not None else ''
+            cvss_str = (severity_el.text or '0').strip() if severity_el is not None else '0'
+            threat   = (threat_el.text  or '').strip() if threat_el  is not None else ''
+            oid      = nvt_el.get('oid', '') if nvt_el is not None else ''
+
+            # Extract NVT sub-fields: family, solution, CVE IDs, summary
+            family        = ''
+            solution_type = ''
+            solution      = ''
+            cve_ids       = ''
+            summary       = ''
+            if nvt_el is not None:
+                fam_el  = nvt_el.find('family')
+                sol_el  = nvt_el.find('solution')
+                tags_el = nvt_el.find('tags')
+                refs_el = nvt_el.find('refs')
+
+                family        = (fam_el.text or '').strip() if fam_el is not None else ''
+                solution      = (sol_el.text or '').strip() if sol_el is not None else ''
+                solution_type = sol_el.get('type', '') if sol_el is not None else ''
+
+                # CVE IDs from <ref type="cve" id="CVE-XXXX"/>
+                if refs_el is not None:
+                    cves = [r.get('id', '') for r in refs_el.findall('ref')
+                            if r.get('type', '').lower() == 'cve']
+                    cve_ids = ', '.join(cves)
+
+                # Summary from tags string: "summary=...|insight=..."
+                if tags_el is not None and tags_el.text:
+                    for part in tags_el.text.split('|'):
+                        if part.strip().startswith('summary='):
+                            summary = part.split('=', 1)[1].strip()
+                            break
 
             try:
                 cvss = float(cvss_str)
             except ValueError:
                 cvss = 0.0
 
-            if cvss < 0:  # OpenVAS uses -1 for log entries
+            if cvss < 0:  # OpenVAS uses -1 for log/info entries
                 continue
 
             severity = _cvss_to_severity(cvss)
-            detail   = f'Host: {rhost} | Port: {port} | CVSS: {cvss} | OID: {oid}'
+
             logger.finding(severity, f'[OpenVAS] {name}',
-                           f'{detail}\n{(desc or "")[:500]}')
+                           f'Host: {rhost} | Port: {port} | CVSS: {cvss} | CVEs: {cve_ids}')
 
             findings.append({
-                'module': MODULE_NAME,
-                'type': 'vulnerability',
-                'target': rhost,
-                'port': port,
-                'name': name,
-                'description': (desc or '')[:500],
-                'cvss': cvss,
-                'oid': oid,
-                'severity': severity,
+                'module':        MODULE_NAME,
+                'type':          'vulnerability',
+                'title':         name,
+                'host':          rhost,
+                'target':        rhost,
+                'port':          port,
+                'threat':        threat,
+                'severity':      severity,
+                'cvss':          cvss,
+                'cvss_score':    cvss,
+                'family':        family,
+                'solution_type': solution_type,
+                'solution':      solution,
+                'cve_ids':       cve_ids,
+                'summary':       summary,
+                'description':   desc[:1000],
+                'oid':           oid,
             })
     except Exception as e:
         logger.error(f'[openvas] Result retrieval error: {e}')

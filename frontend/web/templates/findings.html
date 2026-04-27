@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Findings — HexaVault{% endblock %}
+{% block title %}Findings — WebBox{% endblock %}
 {% block topbar_icon %}shield-exclamation{% endblock %}
 {% block topbar_title %}Global Vulnerability Findings{% endblock %}
 
@@ -455,7 +455,7 @@
     text-align: center;
     color: var(--text-muted);
     font-size: 14px;
-    background: #fff !important;
+    background: var(--card-bg) !important;
 }
 .table-state-row .state-icon {
     font-size: 40px;
@@ -484,6 +484,21 @@
 .btn-ai:hover    { background: rgba(124,58,237,.22); }
 .btn-ai:disabled { opacity: .5; cursor: wait; }
 .btn-ai.active   { background: rgba(124,58,237,.25); }
+
+.btn-copy {
+    background: rgba(59,130,246,.1);
+    color: #3b82f6;
+    border: 1px solid rgba(59,130,246,.25);
+    border-radius: 6px;
+    padding: 3px 7px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background .15s, color .15s;
+    white-space: nowrap;
+    margin-top: 3px;
+    display: block;
+}
+.btn-copy:hover { background: rgba(59,130,246,.22); }
 
 .ai-expand-row td { background: linear-gradient(135deg, rgba(124,58,237,.03) 0%, rgba(124,58,237,.06) 100%); }
 .ai-expand-content {
@@ -542,6 +557,29 @@
     animation: spin .7s linear infinite;
     flex-shrink: 0;
 }
+
+/* ── DARK MODE OVERRIDES ─────────────────────────────────────── */
+[data-theme="dark"] .fstat,
+[data-theme="dark"] .filter-toolbar,
+[data-theme="dark"] .findings-table-wrap,
+[data-theme="dark"] .pagination-bar,
+[data-theme="dark"] .ai-card             { background: var(--card-bg) !important; border-color: var(--border-color) !important; }
+[data-theme="dark"] .findings-tbl thead  { background: #1a1a30; }
+[data-theme="dark"] .findings-tbl th     { background: #1a1a30 !important; color: var(--text-muted) !important; border-color: var(--border-color) !important; }
+[data-theme="dark"] .findings-tbl tbody tr:nth-child(even) td { background: #12122a !important; }
+[data-theme="dark"] .findings-tbl tbody tr:nth-child(odd)  td { background: #16162a !important; }
+[data-theme="dark"] .findings-tbl tbody tr:hover td          { background: #1e1e38 !important; }
+[data-theme="dark"] .findings-tbl td     { border-color: var(--border-color) !important; color: var(--text-main) !important; }
+[data-theme="dark"] .filter-group select,
+[data-theme="dark"] .filter-group input  { background: #1e1e38 !important; color: var(--text-main) !important; border-color: var(--border-color) !important; }
+[data-theme="dark"] .module-chip         { background: #1e1e38 !important; color: #c4b5fd !important; border-color: rgba(124,58,237,.3) !important; }
+[data-theme="dark"] .pg-btn              { background: #1e1e38 !important; color: var(--text-main) !important; border-color: var(--border-color) !important; }
+[data-theme="dark"] .pg-btn.active       { background: var(--accent) !important; color: #fff !important; }
+[data-theme="dark"] .per-page-sel        { background: #1e1e38 !important; color: var(--text-main) !important; }
+[data-theme="dark"] .conf-bar            { background: rgba(255,255,255,.1) !important; }
+[data-theme="dark"] .domain-text         { color: #c4b5fd !important; }
+[data-theme="dark"] .ai-expand-row td    { background: rgba(124,58,237,.07) !important; }
+[data-theme="dark"] .bulk-bar            { background: #1a1a30; border-color: var(--border-color); }
 </style>
 {% endblock %}
 
@@ -655,6 +693,9 @@
         </button>
         <button class="btn-wb btn-wb-sm btn-wb-outline" onclick="resetFilters()">
             <i class="bi bi-arrow-counterclockwise"></i> Reset
+        </button>
+        <button class="btn-wb btn-wb-sm btn-wb-outline" onclick="exportBurpXML()" title="Export visible findings as Burp Suite XML">
+            <i class="bi bi-file-earmark-code"></i> Burp XML
         </button>
     </div>
     <div class="filter-meta">
@@ -1046,6 +1087,9 @@ function renderRows(rows) {
                 <button class="btn-ai" id="ai-btn-${safeKey}"
                         onclick="analyzeWithAI(this,'${safeKey}')"
                         title="Analyze with AI"><i class="bi bi-robot"></i></button>
+                <button class="btn-copy" id="copy-btn-${safeKey}"
+                        onclick="copyFinding(this,'${safeKey}')"
+                        title="Copy finding to clipboard"><i class="bi bi-clipboard"></i></button>
             </td>
         </tr>
         <tr class="ai-expand-row" id="ai-row-${safeKey}" style="display:none;">
@@ -1202,6 +1246,38 @@ function renderStats(findings) {
 }
 
 // ── Status update ──────────────────────────────────────────────
+// ── Copy finding to clipboard ──────────────────────────────────
+function copyFinding(btn, key) {
+    const f = _allFindings.find(f => `${f.scan_id}:${f.finding_idx}` === key);
+    if (!f) return;
+    const lines = [
+        `Title:       ${f.title || '—'}`,
+        `Severity:    ${(f.severity || 'info').toUpperCase()}`,
+        `Validation:  ${f.validation_status || 'unverified'}`,
+        `Module:      ${f.module || '—'}`,
+        `Domain:      ${f.domain || f.target || '—'}`,
+        `Scan:        ${f.scan_id || '—'}`,
+        `Date:        ${f.timestamp || '—'}`,
+        `Confidence:  ${f.confidence_score != null ? f.confidence_score + '/100' : '—'}`,
+        `Status:      ${f.status || 'open'}`,
+        `Description: ${f.description || '—'}`,
+    ];
+    if (f.evidence) lines.push(`Evidence:    ${f.evidence}`);
+    if (f.url)      lines.push(`URL:         ${f.url}`);
+    const text = lines.join('\n');
+    navigator.clipboard.writeText(text).then(() => {
+        const icon = btn.querySelector('i');
+        icon.className = 'bi bi-clipboard-check';
+        btn.style.color = '#22c55e';
+        btn.style.borderColor = 'rgba(34,197,94,.4)';
+        setTimeout(() => {
+            icon.className = 'bi bi-clipboard';
+            btn.style.color = '';
+            btn.style.borderColor = '';
+        }, 1800);
+    }).catch(() => showToast('Clipboard access denied', 'error'));
+}
+
 async function onStatusChange(sel) {
     const scanId    = sel.dataset.scan;
     const idx       = parseInt(sel.dataset.idx);
@@ -1320,6 +1396,22 @@ function resetFilters() {
     _selected.clear();
     updateBulkBar();
     fetchFindings();
+}
+
+// ── Burp Suite XML export ──────────────────────────────────────
+function exportBurpXML() {
+    const sev       = document.getElementById('fSev').value;
+    const status    = document.getElementById('fStatus').value;
+    const domain    = document.getElementById('fDomain').value.trim();
+    const valStatus = document.getElementById('fValStatus').value;
+    const params    = new URLSearchParams();
+    if (sev)       params.set('severity', sev);
+    if (status)    params.set('status', status);
+    if (domain)    params.set('domain', domain);
+    // Send only single val_status values; multi-value is filtered client-side
+    if (valStatus && !valStatus.includes(',')) params.set('validation_status', valStatus);
+    showToast('Generating Burp XML…', 'info');
+    window.location = '/api/findings/export/burp?' + params.toString();
 }
 
 function showFalsePositives() {

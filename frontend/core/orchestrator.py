@@ -1,6 +1,7 @@
 """Main scanning orchestrator for WebBox"""
 import time
 import os
+import re
 from typing import Dict, List, Optional
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -51,11 +52,15 @@ class ScanOrchestrator:
         Returns:
             Scan results dictionary
         """
-        # Validate target
-        is_valid, normalized_target = utils.validate_url(target)
-        if not is_valid:
-            self.logger.error(f"Invalid target URL: {target}")
-            return None
+        # Validate target — bypass URL validation for IP ranges / CIDR / wildcards
+        _raw = re.sub(r'^https?://', '', target.strip()).rstrip('/')
+        if utils.is_ip_range(_raw):
+            normalized_target = utils.normalize_ip_target(_raw)
+        else:
+            is_valid, normalized_target = utils.validate_url(target)
+            if not is_valid:
+                self.logger.error(f"Invalid target URL: {target}")
+                return None
 
         self.target = normalized_target
         self.scan_results['target'] = normalized_target

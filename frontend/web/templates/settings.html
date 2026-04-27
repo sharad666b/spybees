@@ -28,6 +28,29 @@
             </div>
         </div>
 
+        <!-- Appearance -->
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="bi bi-palette"></i> Appearance</h5>
+            </div>
+            <div class="card-body">
+                <div class="d-flex align-items-center justify-content-between">
+                    <div>
+                        <strong>Theme</strong>
+                        <p class="text-muted mb-0" style="font-size:13px;">Switch between light and dark interface.</p>
+                    </div>
+                    <div class="d-flex align-items-center gap-3">
+                        <span id="themeLabel" style="font-size:13px;color:var(--text-muted);">Light</span>
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" id="themeSwitch"
+                                   onchange="toggleTheme()" style="width:44px;height:22px;cursor:pointer;">
+                        </div>
+                        <i id="themeBigIcon" class="bi bi-moon-fill" style="font-size:20px;color:var(--accent);"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <div class="card mb-4">
             <div class="card-header">
                 <h5 class="mb-0">Scan Configuration</h5>
@@ -130,7 +153,7 @@
             </div>
             <div class="card-body">
                 <p><small class="text-muted">
-                    <strong>Platform:</strong> macOS<br>
+                    <strong>Platform:</strong> Linux x86_64<br>
                     <strong>Python:</strong> 3.11+<br>
                     <strong>Docker:</strong> Required<br>
                     <strong>Port:</strong> 3000<br>
@@ -148,7 +171,28 @@
     // Load tools on page load
     document.addEventListener('DOMContentLoaded', function() {
         loadTools();
+        // Sync theme toggle switch state
+        const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+        const sw = document.getElementById('themeSwitch');
+        const lbl = document.getElementById('themeLabel');
+        const ico = document.getElementById('themeBigIcon');
+        if (sw)  sw.checked = isDark;
+        if (lbl) lbl.textContent = isDark ? 'Dark' : 'Light';
+        if (ico) ico.className = isDark ? 'bi bi-sun-fill' : 'bi bi-moon-fill';
     });
+
+    // Override toggleTheme to also update settings page controls
+    const _origToggleTheme = window.toggleTheme;
+    window.toggleTheme = function() {
+        _origToggleTheme();
+        const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+        const sw = document.getElementById('themeSwitch');
+        const lbl = document.getElementById('themeLabel');
+        const ico = document.getElementById('themeBigIcon');
+        if (sw)  sw.checked = isDark;
+        if (lbl) lbl.textContent = isDark ? 'Dark' : 'Light';
+        if (ico) ico.className = isDark ? 'bi bi-sun-fill' : 'bi bi-moon-fill';
+    };
 
     function loadTools() {
         document.getElementById('toolsLoading').style.display = 'block';

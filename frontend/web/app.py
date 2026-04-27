@@ -470,19 +470,27 @@ def run_scan_background(scan_id, target, profile, modules, idor_config=None, sto
                     with open(_csv_path, 'w', newline='', encoding='utf-8') as _cf:
                         _writer = csv.writer(_cf)
                         _writer.writerow([
-                            'ip_host', 'severity', 'title', 'description',
-                            'module', 'port', 'url', 'cvss', 'timestamp'
+                            'host', 'port', 'vulnerability_name', 'threat',
+                            'severity', 'cvss_score', 'family', 'solution_type',
+                            'solution', 'cve_ids', 'summary', 'description',
+                            'module', 'url', 'timestamp'
                         ])
                         for _f in _all_findings:
                             _writer.writerow([
-                                _f.get('ip', _f.get('host', _range_raw)),
+                                _f.get('host', _f.get('target', _f.get('ip', _range_raw))),
+                                _f.get('port', ''),
+                                _f.get('title', _f.get('name', '')),
+                                _f.get('threat', ''),
                                 _f.get('severity', ''),
-                                _f.get('title', ''),
+                                _f.get('cvss_score', _f.get('cvss', '')),
+                                _f.get('family', ''),
+                                _f.get('solution_type', ''),
+                                _f.get('solution', ''),
+                                _f.get('cve_ids', ''),
+                                _f.get('summary', ''),
                                 _f.get('description', ''),
                                 _f.get('module', ''),
-                                _f.get('port', ''),
                                 _f.get('url', ''),
-                                _f.get('cvss', ''),
                                 _f.get('timestamp', ''),
                             ])
                     logger.success(f"IP range CSV: {_csv_path}")
@@ -3083,20 +3091,29 @@ def api_export_tool_csv(tool_name):
     for target, scan_date, scan_time, finding in _all_reports_findings(targets_filter):
         if finding.get('module', '') != tool_name:
             continue
-        rows.append({
-            'target':       target,
-            'scan_date':    scan_date,
-            'scan_time':    scan_time,
-            'severity':     finding.get('severity', ''),
-            'title':        finding.get('title', ''),
-            'url':          _extract_finding_url(finding),
-            'description':  _clean_finding_description(finding),
-            'module':       finding.get('module', ''),
-            'status':       finding.get('status', ''),
-            'cvss_score':   finding.get('cvss_score', ''),
-            'confidence':   finding.get('confidence_score', ''),
-            'timestamp':    finding.get('timestamp', ''),
-        })
+        row = {
+            'target':         target,
+            'scan_date':      scan_date,
+            'scan_time':      scan_time,
+            'host':           finding.get('host', finding.get('target', target)),
+            'port':           finding.get('port', ''),
+            'severity':       finding.get('severity', ''),
+            'title':          finding.get('title', finding.get('name', '')),
+            'threat':         finding.get('threat', ''),
+            'cvss_score':     finding.get('cvss_score', finding.get('cvss', '')),
+            'family':         finding.get('family', ''),
+            'solution_type':  finding.get('solution_type', ''),
+            'solution':       finding.get('solution', ''),
+            'cve_ids':        finding.get('cve_ids', ''),
+            'summary':        finding.get('summary', ''),
+            'url':            _extract_finding_url(finding),
+            'description':    _clean_finding_description(finding),
+            'module':         finding.get('module', ''),
+            'status':         finding.get('status', ''),
+            'confidence':     finding.get('confidence_score', ''),
+            'timestamp':      finding.get('timestamp', ''),
+        }
+        rows.append(row)
 
     if not rows:
         return jsonify({'error': f'No findings found for tool: {tool_name}'}), 404
@@ -3136,18 +3153,26 @@ def api_export_tool_csv_by_targets(tool_name):
         if finding.get('module', '') != tool_name:
             continue
         rows.append({
-            'target':      target,
-            'scan_date':   scan_date,
-            'scan_time':   scan_time,
-            'severity':    finding.get('severity', ''),
-            'title':       finding.get('title', ''),
-            'url':         _extract_finding_url(finding),
-            'description': _clean_finding_description(finding),
-            'module':      finding.get('module', ''),
-            'status':      finding.get('status', ''),
-            'cvss_score':  finding.get('cvss_score', ''),
-            'confidence':  finding.get('confidence_score', ''),
-            'timestamp':   finding.get('timestamp', ''),
+            'target':        target,
+            'scan_date':     scan_date,
+            'scan_time':     scan_time,
+            'host':          finding.get('host', finding.get('target', target)),
+            'port':          finding.get('port', ''),
+            'severity':      finding.get('severity', ''),
+            'title':         finding.get('title', finding.get('name', '')),
+            'threat':        finding.get('threat', ''),
+            'cvss_score':    finding.get('cvss_score', finding.get('cvss', '')),
+            'family':        finding.get('family', ''),
+            'solution_type': finding.get('solution_type', ''),
+            'solution':      finding.get('solution', ''),
+            'cve_ids':       finding.get('cve_ids', ''),
+            'summary':       finding.get('summary', ''),
+            'url':           _extract_finding_url(finding),
+            'description':   _clean_finding_description(finding),
+            'module':        finding.get('module', ''),
+            'status':        finding.get('status', ''),
+            'confidence':    finding.get('confidence_score', ''),
+            'timestamp':     finding.get('timestamp', ''),
         })
 
     if not rows:

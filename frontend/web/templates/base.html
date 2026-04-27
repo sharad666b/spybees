@@ -28,6 +28,7 @@
             --text-main:     #1e1e3a;
             --text-muted:    #6b7280;
             --border-color:  #e5e7eb;
+            --footer-h:      32px;
 
             --sev-critical: #ef4444;
             --sev-high:     #f97316;
@@ -228,7 +229,88 @@
         }
 
         .wb-content {
-            padding: 28px 28px 40px;
+            padding: 28px 28px calc(var(--footer-h) + 28px);
+        }
+
+        /* ── RESOURCE MONITOR FOOTER ─────────────────────────── */
+        .wb-res-footer {
+            position: fixed;
+            bottom: 0;
+            left: var(--sidebar-width);
+            right: 0;
+            height: var(--footer-h);
+            background: var(--topbar-bg);
+            border-top: 1px solid rgba(124,58,237,.2);
+            display: flex;
+            align-items: center;
+            padding: 0 20px;
+            gap: 18px;
+            z-index: 899;
+            user-select: none;
+        }
+
+        .wb-res-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            color: rgba(255,255,255,.65);
+            cursor: default;
+        }
+
+        .wb-res-item i {
+            font-size: 12px;
+            color: rgba(255,255,255,.35);
+        }
+
+        .wb-res-label {
+            font-size: 10px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: .8px;
+            color: rgba(255,255,255,.35);
+        }
+
+        .wb-res-bar-wrap {
+            width: 68px;
+            height: 4px;
+            background: rgba(255,255,255,.08);
+            border-radius: 2px;
+            overflow: hidden;
+        }
+
+        .wb-res-bar {
+            height: 100%;
+            border-radius: 2px;
+            background: #22c55e;
+            transition: width .6s ease, background-color .4s ease;
+        }
+
+        .wb-res-bar.wb-yellow { background: #eab308; }
+        .wb-res-bar.wb-red    { background: #ef4444; }
+
+        .wb-res-pct {
+            font-size: 11px;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            min-width: 36px;
+            color: #22c55e;
+            transition: color .4s ease;
+        }
+
+        .wb-res-pct.wb-yellow { color: #eab308; }
+        .wb-res-pct.wb-red    { color: #ef4444; }
+
+        .wb-res-sep {
+            width: 1px;
+            height: 14px;
+            background: rgba(255,255,255,.1);
+            flex-shrink: 0;
+        }
+
+        .wb-res-unavail {
+            font-size: 11px;
+            color: rgba(255,255,255,.25);
+            font-style: italic;
         }
 
         /* ── CARDS ───────────────────────────────────────────── */
@@ -581,9 +663,62 @@
 
         /* ── FLASH MESSAGES ──────────────────────────────────── */
         .flash-container { margin-bottom: 20px; }
+
+        /* ── DARK MODE ───────────────────────────────────────── */
+        [data-theme="dark"] {
+            --content-bg:   #0f0f1e;
+            --card-bg:      #16162a;
+            --text-main:    #e2e2f0;
+            --text-muted:   #9ca3af;
+            --border-color: rgba(255,255,255,.1);
+        }
+        [data-theme="dark"] .wb-card,
+        [data-theme="dark"] .wb-stat,
+        [data-theme="dark"] .card,
+        [data-theme="dark"] .list-group-item     { background: var(--card-bg) !important; color: var(--text-main) !important; border-color: var(--border-color) !important; }
+        [data-theme="dark"] .table               { background: var(--card-bg) !important; color: var(--text-main) !important; }
+        [data-theme="dark"] .table td,
+        [data-theme="dark"] .table th            { border-color: var(--border-color) !important; background: var(--card-bg) !important; color: var(--text-main) !important; }
+        [data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+        [data-theme="dark"] select,
+        [data-theme="dark"] textarea             { background: #1e1e38 !important; color: var(--text-main) !important; border-color: var(--border-color) !important; }
+        [data-theme="dark"] .card-header         { background: #1a1a30 !important; color: var(--text-main) !important; border-color: var(--border-color) !important; }
+        [data-theme="dark"] .form-control,
+        [data-theme="dark"] .form-select         { background: #1e1e38 !important; color: var(--text-main) !important; border-color: var(--border-color) !important; }
+        [data-theme="dark"] .form-label,
+        [data-theme="dark"] label                { color: var(--text-main) !important; }
+        [data-theme="dark"] p,
+        [data-theme="dark"] strong               { color: var(--text-main); }
+        [data-theme="dark"] .alert-info          { background: rgba(59,130,246,.12) !important; color: #93c5fd !important; border-color: rgba(59,130,246,.3) !important; }
+        [data-theme="dark"] .alert-success       { background: rgba(34,197,94,.12) !important; color: #86efac !important; border-color: rgba(34,197,94,.3) !important; }
+        [data-theme="dark"] .alert-warning       { background: rgba(234,179,8,.12) !important; color: #fde68a !important; border-color: rgba(234,179,8,.3) !important; }
+
+        /* Theme toggle button */
+        #btnThemeToggle {
+            background: transparent;
+            border: 1px solid rgba(255,255,255,.2);
+            color: rgba(255,255,255,.7);
+            border-radius: 8px;
+            padding: 6px 10px;
+            cursor: pointer;
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            transition: all .2s;
+            white-space: nowrap;
+        }
+        #btnThemeToggle:hover { background: rgba(255,255,255,.1); color: #fff; }
     </style>
 
     {% block extra_css %}{% endblock %}
+    <!-- Apply saved theme before render to prevent flash -->
+    <script>
+        (function(){
+            var t = localStorage.getItem('wbTheme') || 'light';
+            document.documentElement.setAttribute('data-theme', t);
+        })();
+    </script>
 </head>
 <body>
 
@@ -648,6 +783,9 @@
     </div>
     <span id="wsStatusDot" class="wb-connection-dot disconnected" title="WebSocket disconnected"></span>
     <small id="wsStatusText" style="color:rgba(255,255,255,.4);font-size:11px;">Connecting...</small>
+    <button id="btnThemeToggle" onclick="toggleTheme()" title="Toggle dark/light mode">
+        <i id="themeIcon" class="bi bi-moon-fill"></i>
+    </button>
     <button id="btnStopAllTopbar" class="btn-stop-all" onclick="stopAllScans()" title="Stop all running and queued scans">
         <i class="bi bi-stop-fill"></i> Stop All
     </button>
@@ -674,6 +812,27 @@
         {% endwith %}
 
         {% block content %}{% endblock %}
+    </div>
+</div>
+
+<!-- ── RESOURCE MONITOR FOOTER ──────────────────────────────── -->
+<div class="wb-res-footer" id="resFooter">
+    <div class="wb-res-item" id="resCpuWrap">
+        <i class="bi bi-cpu"></i>
+        <span class="wb-res-label">CPU</span>
+        <div class="wb-res-bar-wrap">
+            <div class="wb-res-bar" id="resCpuBar" style="width:0%"></div>
+        </div>
+        <span class="wb-res-pct" id="resCpuPct">—</span>
+    </div>
+    <div class="wb-res-sep"></div>
+    <div class="wb-res-item" id="resRamWrap">
+        <i class="bi bi-memory"></i>
+        <span class="wb-res-label">RAM</span>
+        <div class="wb-res-bar-wrap">
+            <div class="wb-res-bar" id="resRamBar" style="width:0%"></div>
+        </div>
+        <span class="wb-res-pct" id="resRamPct">—</span>
     </div>
 </div>
 
@@ -734,13 +893,30 @@
         if (dot) dot.style.background = d.available ? '#22c55e' : '#6b7280';
     }).catch(() => {});
 
+    // ── Theme toggle ──────────────────────────────────────────────────────
+    window.toggleTheme = function() {
+        var html = document.documentElement;
+        var isDark = html.getAttribute('data-theme') === 'dark';
+        var next = isDark ? 'light' : 'dark';
+        html.setAttribute('data-theme', next);
+        localStorage.setItem('wbTheme', next);
+        var icon = document.getElementById('themeIcon');
+        if (icon) icon.className = isDark ? 'bi bi-moon-fill' : 'bi bi-sun-fill';
+    };
+    // Sync icon on load
+    (function() {
+        var saved = localStorage.getItem('wbTheme') || 'light';
+        var icon = document.getElementById('themeIcon');
+        if (icon) icon.className = saved === 'dark' ? 'bi bi-sun-fill' : 'bi bi-moon-fill';
+    })();
+
     // ── Global toast helper (available on every page) ─────────────────────
     window.showToast = function(msg, type = 'info') {
         const colours = { success: '#22c55e', error: '#ef4444', warning: '#f97316', info: '#3b82f6' };
         const t = document.createElement('div');
         t.textContent = msg;
         Object.assign(t.style, {
-            position: 'fixed', bottom: '24px', right: '24px', zIndex: 9999,
+            position: 'fixed', bottom: 'calc(var(--footer-h) + 12px)', right: '24px', zIndex: 9999,
             background: colours[type] || colours.info,
             color: '#fff', padding: '10px 18px', borderRadius: '8px',
             fontSize: '13px', fontWeight: '600', boxShadow: '0 4px 16px rgba(0,0,0,.3)',
@@ -756,5 +932,46 @@
 </script>
 
 {% block extra_js %}{% endblock %}
+
+<script>
+// ── Resource Monitor Widget ────────────────────────────────────────────────────
+(function () {
+    var _cpuBar  = document.getElementById('resCpuBar');
+    var _cpuPct  = document.getElementById('resCpuPct');
+    var _cpuWrap = document.getElementById('resCpuWrap');
+    var _ramBar  = document.getElementById('resRamBar');
+    var _ramPct  = document.getElementById('resRamPct');
+    var _ramWrap = document.getElementById('resRamWrap');
+
+    function _colorClass(pct) {
+        if (pct < 50) return '';
+        if (pct < 80) return 'wb-yellow';
+        return 'wb-red';
+    }
+
+    function _applyMetric(bar, pctEl, wrap, pct, tooltip) {
+        if (!bar || !pctEl) return;
+        var cls = _colorClass(pct);
+        bar.style.width = Math.min(pct, 100).toFixed(1) + '%';
+        bar.className = 'wb-res-bar' + (cls ? ' ' + cls : '');
+        pctEl.textContent = pct.toFixed(1) + '%';
+        pctEl.className = 'wb-res-pct' + (cls ? ' ' + cls : '');
+        if (wrap) wrap.title = tooltip;
+    }
+
+    window._wbSocket.on('system_metrics', function (d) {
+        _applyMetric(
+            _cpuBar, _cpuPct, _cpuWrap,
+            d.cpu,
+            'CPU: ' + d.cpu + '%\nCores: ' + d.cpu_cores + '  Logical threads: ' + d.cpu_threads
+        );
+        _applyMetric(
+            _ramBar, _ramPct, _ramWrap,
+            d.ram,
+            'RAM: ' + d.ram + '%\nUsed: ' + d.ram_used_gb + ' GB of ' + d.ram_total_gb + ' GB'
+        );
+    });
+})();
+</script>
 </body>
 </html>
