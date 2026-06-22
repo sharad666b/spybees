@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}New Scan — WebBox{% endblock %}
+{% block title %}New Scan — Spybees{% endblock %}
 {% block topbar_icon %}plus-circle-fill{% endblock %}
 {% block topbar_title %}New Security Scan{% endblock %}
 
@@ -252,9 +252,17 @@
 
                         <!-- Skip already scanned toggle -->
                         <div style="margin-top:8px;display:flex;align-items:center;gap:8px;">
-                            <input type="checkbox" id="skipScanned" checked style="accent-color:var(--accent);width:15px;height:15px;cursor:pointer;">
+                            <input type="checkbox" id="skipScanned" checked style="accent-color:var(--accent);width:15px;height:15px;cursor:pointer;" onchange="onSkipChange()">
                             <label for="skipScanned" style="font-size:12px;color:var(--text-muted);cursor:pointer;margin:0;">
                                 Skip already-scanned targets (no duplicate scans on refresh)
+                            </label>
+                        </div>
+
+                        <!-- Quarterly Audit Mode -->
+                        <div style="margin-top:6px;display:flex;align-items:center;gap:8px;">
+                            <input type="checkbox" id="quarterlyAuditMode" style="accent-color:#22c55e;width:15px;height:15px;cursor:pointer;" onchange="onQuarterlyAuditChange()">
+                            <label for="quarterlyAuditMode" style="font-size:12px;color:#22c55e;cursor:pointer;margin:0;font-weight:600;">
+                                <i class="bi bi-calendar2-check-fill"></i> Quarterly Audit Mode — re-scan ALL targets even if previously scanned
                             </label>
                         </div>
 
@@ -2253,6 +2261,27 @@ function addModalFinding(f) {
 function escHtml(str) {
     return String(str || '')
         .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// Quarterly Audit Mode ↔ Skip Already-Scanned are mutually exclusive
+function onQuarterlyAuditChange() {
+    const qaMode  = document.getElementById('quarterlyAuditMode');
+    const skipChk = document.getElementById('skipScanned');
+    if (!qaMode || !skipChk) return;
+    if (qaMode.checked) {
+        skipChk.checked  = false;   // must re-scan everything
+        skipChk.disabled = true;
+    } else {
+        skipChk.disabled = false;
+    }
+}
+
+function onSkipChange() {
+    const qaMode  = document.getElementById('quarterlyAuditMode');
+    const skipChk = document.getElementById('skipScanned');
+    if (!qaMode || !skipChk) return;
+    // If user manually enables skip, turn off quarterly audit mode
+    if (skipChk.checked) qaMode.checked = false;
 }
 
 // ── Running scan banner on page load ─────────────────────────

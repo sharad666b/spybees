@@ -1,6 +1,6 @@
 """
-WebBox Web Dashboard
-Flask-based web interface for WebBox security scanner
+Spybees Web Dashboard
+Flask-based web interface for Spybees security scanner
 """
 import os
 import sys
@@ -126,8 +126,24 @@ bulk_jobs = {}  # bulk_id -> { targets, done, total, errors, status, scan_ids }
 _scanned_hosts_cache = set()
 _scanned_hosts_lock  = threading.Lock()
 
+def _norm_target(t: str) -> str:
+    """Normalize a target URL to a canonical string used for dedup comparison.
+
+    Compares the FULL URL (scheme + host + path), NOT just the hostname.
+    This means https://10.0.1.1/app1 and https://new-domain.com are treated
+    as different targets even if they resolve to the same IP.
+    """
+    t = str(t).strip()
+    if '://' not in t:
+        t = 'https://' + t
+    parsed = urlparse(t)
+    # scheme + netloc + path (lowercased, trailing slash stripped)
+    norm = f"{parsed.scheme}://{parsed.netloc.lower()}{parsed.path.rstrip('/')}"
+    return norm
+
+
 def _build_scanned_cache():
-    """Populate _scanned_hosts_cache from all report.json files on disk."""
+    """Populate _scanned_hosts_cache with full normalized URLs from all report.json files."""
     global _scanned_hosts_cache
     base = Path(__file__).parent.parent / 'reports'
     if not base.exists():
@@ -141,21 +157,21 @@ def _build_scanned_cache():
             with open(jf) as f:
                 rdata = json.load(f)
             t = rdata.get('target', '')
-            host = t.replace('https://', '').replace('http://', '').rstrip('/').split('/')[0]
-            if host:
-                hosts.add(host)
+            if t:
+                hosts.add(_norm_target(t))
         except Exception:
             pass
     with _scanned_hosts_lock:
         _scanned_hosts_cache = hosts
     print(f'[CACHE] Built scanned-hosts cache: {len(hosts)} hosts')
 
+
 def _cache_add_host(target):
     """Add a newly-completed target to the cache."""
-    host = str(target).replace('https://', '').replace('http://', '').rstrip('/').split('/')[0]
-    if host:
+    norm = _norm_target(target)
+    if norm:
         with _scanned_hosts_lock:
-            _scanned_hosts_cache.add(host)
+            _scanned_hosts_cache.add(norm)
 
 # Stop-all flag and file upload history
 _stop_all_active = False           # True after "Stop All Scans" pressed
@@ -933,15 +949,15 @@ def start_bulk_scan():
         seen = set()
         targets = [t for t in targets if t and not (t in seen or seen.add(t))]
 
-        # If skip_existing: use in-memory cache (built at startup, O(1) lookup)
+        # If skip_existing: compare full normalized URL (scheme+host+path),
+        # so same IP with a different URL/domain is treated as a new target.
         skipped = []
         if skip_existing:
             with _scanned_hosts_lock:
                 already_scanned = set(_scanned_hosts_cache)
             filtered = []
             for t in targets:
-                host = t.replace('https://', '').replace('http://', '').rstrip('/').split('/')[0]
-                if host in already_scanned:
+                if _norm_target(t) in already_scanned:
                     skipped.append(t)
                 else:
                     filtered.append(t)
@@ -3087,6 +3103,50 @@ def api_export_tool_csv(tool_name):
         targets_filter    = set(bulk_jobs[bulk_id].get('targets', []))
         original_filename = bulk_jobs[bulk_id].get('original_filename', '')
 
+    # Pre-build open-ports index for nmap (target → sorted list of ports)
+    nmap_ports_by_target: dict = {}
+    if tool_name == 'nmap_scan':
+        for tgt, _, _, f in _all_reports_findings(targets_filter):
+            if f.get('module') == 'nmap_scan' and f.get('port'):
+                nmap_ports_by_target.setdefault(tgt, set()).add(int(f['port']))
+
+    # Pre-build js findings index for js_analysis (js_url → categorised dict)
+    js_findings_by_url: dict = {}
+    if tool_name == 'js_analysis':
+        _JS_CATEGORY_MAP = {
+            'Email Address': 'email',
+            'Mailchimp API Key': 'email',
+            'Generic API Key': 'api_key',
+            'Google API Key': 'api_key',
+            'AWS Access Key': 'api_key',
+            'AWS Secret Key': 'api_key',
+            'Stripe API Key': 'api_key',
+            'Sendgrid API Key': 'api_key',
+            'Twilio API Key': 'api_key',
+            'GitHub Token': 'token',
+            'Google OAuth': 'token',
+            'Slack Token': 'token',
+            'Slack Webhook': 'token',
+            'JWT Token': 'token',
+            'Private Key': 'private_key',
+            'Basic Auth URL': 'credentials',
+            'Password in Variable': 'credentials',
+            'Firebase URL': 'url',
+            'Internal IP': 'internal_ip',
+        }
+        for _, _, _, f in _all_reports_findings(targets_filter):
+            if f.get('module') != 'js_analysis':
+                continue
+            js_url = f.get('target', '')
+            if not js_url:
+                continue
+            cat = _JS_CATEGORY_MAP.get(f.get('secret_type', ''), 'other')
+            match_val = f.get('match', f.get('finding', ''))
+            if match_val:
+                js_findings_by_url.setdefault(js_url, {}).setdefault(cat, [])
+                if match_val not in js_findings_by_url[js_url][cat]:
+                    js_findings_by_url[js_url][cat].append(match_val)
+
     rows = []
     for target, scan_date, scan_time, finding in _all_reports_findings(targets_filter):
         if finding.get('module', '') != tool_name:
@@ -3113,6 +3173,16 @@ def api_export_tool_csv(tool_name):
             'confidence':     finding.get('confidence_score', ''),
             'timestamp':      finding.get('timestamp', ''),
         }
+        # ── nmap: add Open Ports summary column ───────────────────────────
+        if tool_name == 'nmap_scan':
+            ports = nmap_ports_by_target.get(target, set())
+            row['open_ports'] = ', '.join(str(p) for p in sorted(ports)) if ports else ''
+        # ── js_analysis: add Vulnerable URL + Findings columns ────────────
+        if tool_name == 'js_analysis':
+            js_url = finding.get('target', '')
+            row['vulnerable_url'] = js_url
+            cats = js_findings_by_url.get(js_url, {})
+            row['findings'] = json.dumps(cats, ensure_ascii=False) if cats else ''
         rows.append(row)
 
     if not rows:
@@ -3251,13 +3321,925 @@ def api_export_all_tools_csv():
 
 
 # ---------------------------------------------------------------------------
+# Quarterly Audit Reports
+# ---------------------------------------------------------------------------
+
+_AUDIT_REPORTS_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    'audit_reports'
+)
+
+
+def _get_quarter_label(dt: datetime) -> str:
+    """Return a human-readable quarter label like 'Q2_2026'."""
+    q = (dt.month - 1) // 3 + 1
+    return f'Q{q}_{dt.year}'
+
+
+def _build_wpscan_xlsx(findings: list, wb):
+    """Populate the WPScan sheet in the workbook."""
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.utils import get_column_letter
+
+    SEV_COLORS = {
+        'critical': 'FFD32F2F',
+        'high':     'FFF57C00',
+        'medium':   'FFF9A825',
+        'low':      'FF1565C0',
+        'info':     'FF546E7A',
+    }
+
+    ws = wb.create_sheet('WPScan')
+    headers = ['URL', 'Finding Type', 'Severity', 'Plugin/Theme/Version', 'Description', 'Recommendation']
+    header_fill = PatternFill('solid', fgColor='FF6A0DAD')
+    header_font = Font(bold=True, color='FFFFFFFF', size=11)
+    thin = Side(style='thin', color='FFD0D0D0')
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+    for col, h in enumerate(headers, 1):
+        cell = ws.cell(row=1, column=col, value=h)
+        cell.font = header_font
+        cell.fill = header_fill
+        cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+        cell.border = border
+
+    wp_types = {
+        'cms_detected', 'wp_version', 'wp_core_version', 'core_vulnerability',
+        'plugin_installed', 'plugin_outdated', 'plugin_vulnerability',
+        'theme_installed', 'theme_outdated', 'theme_vulnerability',
+        'user_enumeration', 'wordpress_issue', 'sensitive_file', 'wordpress_misc',
+    }
+    wp_findings = [f for f in findings if f.get('module') == 'wordpress_scan'
+                   or f.get('type') in wp_types]
+
+    for row_idx, f in enumerate(wp_findings, 2):
+        sev  = f.get('severity', 'info').lower()
+        url  = f.get('url') or f.get('target', '')
+        ftype = f.get('finding_type') or f.get('type', '').replace('_', ' ').title()
+        extra = (f.get('plugin') or f.get('theme') or f.get('version') or
+                 f.get('username') or f.get('title') or '')
+        desc  = f.get('description', '')
+        rec   = f.get('recommendation', '')
+
+        row_data = [url, ftype, sev.capitalize(), extra, desc, rec]
+        fill_color = SEV_COLORS.get(sev, 'FFFFFFFF')
+
+        for col, val in enumerate(row_data, 1):
+            cell = ws.cell(row=row_idx, column=col, value=val)
+            cell.alignment = Alignment(wrap_text=True, vertical='top')
+            cell.border = border
+            if col == 3:  # severity column
+                cell.fill = PatternFill('solid', fgColor=fill_color)
+                cell.font = Font(bold=True, color='FFFFFFFF')
+
+    col_widths = [50, 30, 14, 30, 70, 55]
+    for i, w in enumerate(col_widths, 1):
+        ws.column_dimensions[get_column_letter(i)].width = w
+    ws.row_dimensions[1].height = 22
+
+
+def _build_dirsearch_xlsx(findings: list, wb):
+    """Populate the Dirsearch sheet in the workbook."""
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.utils import get_column_letter
+
+    ws = wb.create_sheet('Dirsearch')
+    headers = ['URL', 'Path', 'Status Code', 'Content Length', 'Remarks']
+    header_fill = PatternFill('solid', fgColor='FF1565C0')
+    header_font = Font(bold=True, color='FFFFFFFF', size=11)
+    thin = Side(style='thin', color='FFD0D0D0')
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+    for col, h in enumerate(headers, 1):
+        cell = ws.cell(row=1, column=col, value=h)
+        cell.font = header_font
+        cell.fill = header_fill
+        cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+        cell.border = border
+
+    dir_findings = [f for f in findings if f.get('type') == 'directory_enum'
+                    or f.get('module') == 'directory_enum']
+
+    for row_idx, f in enumerate(dir_findings, 2):
+        url     = f.get('url', '')
+        path    = f.get('path', '')
+        status  = f.get('status', 200)
+        size    = f.get('content_length') or f.get('size', '')
+        remarks = f.get('remarks', '')
+
+        row_data = [url, path, status, size, remarks]
+        for col, val in enumerate(row_data, 1):
+            cell = ws.cell(row=row_idx, column=col, value=val)
+            cell.alignment = Alignment(wrap_text=True, vertical='top')
+            cell.border = border
+
+    col_widths = [60, 40, 14, 18, 55]
+    for i, w in enumerate(col_widths, 1):
+        ws.column_dimensions[get_column_letter(i)].width = w
+    ws.row_dimensions[1].height = 22
+
+
+def _build_js_disclosure_xlsx(findings: list, wb):
+    """Populate the JS Disclosure sheet in the workbook."""
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.utils import get_column_letter
+
+    SEV_COLORS = {
+        'critical': 'FFD32F2F',
+        'high':     'FFF57C00',
+        'medium':   'FFF9A825',
+        'low':      'FF1565C0',
+        'info':     'FF546E7A',
+    }
+
+    ws = wb.create_sheet('JS_Disclosure')
+    headers = ['JS File', 'Finding Type', 'Severity', 'Matched Value (Masked)', 'Description', 'Recommendation']
+    header_fill = PatternFill('solid', fgColor='FF00695C')
+    header_font = Font(bold=True, color='FFFFFFFF', size=11)
+    thin = Side(style='thin', color='FFD0D0D0')
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+    for col, h in enumerate(headers, 1):
+        cell = ws.cell(row=1, column=col, value=h)
+        cell.font = header_font
+        cell.fill = header_fill
+        cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+        cell.border = border
+
+    js_findings = [f for f in findings if f.get('module') == 'js_analysis'
+                   and f.get('type') in ('js_secret', 'secretfinder')]
+
+    for row_idx, f in enumerate(js_findings, 2):
+        sev      = f.get('severity', 'info').lower()
+        js_file  = f.get('target', '')
+        ftype    = f.get('finding_type') or f.get('secret_type', '')
+        masked   = f.get('matched_value') or f.get('match', '')[:40] + '…'
+        desc     = f.get('description', '')
+        rec      = f.get('recommendation', '')
+
+        row_data = [js_file, ftype, sev.capitalize(), masked, desc, rec]
+        fill_color = SEV_COLORS.get(sev, 'FFFFFFFF')
+
+        for col, val in enumerate(row_data, 1):
+            cell = ws.cell(row=row_idx, column=col, value=val)
+            cell.alignment = Alignment(wrap_text=True, vertical='top')
+            cell.border = border
+            if col == 3:
+                cell.fill = PatternFill('solid', fgColor=fill_color)
+                cell.font = Font(bold=True, color='FFFFFFFF')
+
+    col_widths = [60, 30, 14, 40, 70, 55]
+    for i, w in enumerate(col_widths, 1):
+        ws.column_dimensions[get_column_letter(i)].width = w
+    ws.row_dimensions[1].height = 22
+
+
+@app.route('/quarterly-audit')
+def quarterly_audit_page():
+    """Quarterly audit report generation page."""
+    os.makedirs(_AUDIT_REPORTS_DIR, exist_ok=True)
+    existing = []
+    for f in sorted(Path(_AUDIT_REPORTS_DIR).iterdir(), key=lambda x: x.stat().st_mtime, reverse=True):
+        if f.suffix == '.xlsx':
+            existing.append({
+                'filename': f.name,
+                'size_kb':  round(f.stat().st_size / 1024, 1),
+                'created':  datetime.fromtimestamp(f.stat().st_mtime).strftime('%Y-%m-%d %H:%M:%S'),
+            })
+    return render_template('quarterly_audit.html', existing_reports=existing)
+
+
+@app.route('/api/audit-reports')
+def api_audit_reports_list():
+    """List all previously generated audit xlsx files."""
+    os.makedirs(_AUDIT_REPORTS_DIR, exist_ok=True)
+    reports = []
+    for f in sorted(Path(_AUDIT_REPORTS_DIR).iterdir(), key=lambda x: x.stat().st_mtime, reverse=True):
+        if f.suffix == '.xlsx':
+            reports.append({
+                'filename': f.name,
+                'size_kb':  round(f.stat().st_size / 1024, 1),
+                'created':  datetime.fromtimestamp(f.stat().st_mtime).strftime('%Y-%m-%d %H:%M:%S'),
+                'download_url': f'/api/audit-reports/download/{f.name}',
+            })
+    return jsonify({'success': True, 'reports': reports, 'count': len(reports)})
+
+
+@app.route('/api/audit-reports/download/<path:filename>')
+def api_audit_report_download(filename):
+    """Download a specific audit xlsx file."""
+    filepath = Path(_AUDIT_REPORTS_DIR) / filename
+    if not filepath.exists() or not filepath.is_file():
+        return jsonify({'error': 'File not found'}), 404
+    # Safety: prevent path traversal
+    try:
+        filepath.resolve().relative_to(Path(_AUDIT_REPORTS_DIR).resolve())
+    except ValueError:
+        return jsonify({'error': 'Invalid path'}), 400
+    from flask import send_file
+    return send_file(str(filepath), as_attachment=True,
+                     download_name=filename,
+                     mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+
+@app.route('/api/export/quarterly-audit', methods=['POST'])
+def api_export_quarterly_audit():
+    """Generate three independent xlsx audit reports for a specific audit period.
+
+    Each call creates brand-new timestamped files. Historical reports are NEVER
+    modified or overwritten.
+
+    Body JSON (optional):
+      {
+        "targets":    ["example.com", ...],  // limit scope; omit for all
+        "audit_label": "Q2_2026",            // override the quarter label
+        "date_from":  "2026-04-01",          // only include scans on/after this date
+        "date_to":    "2026-06-30"           // only include scans on/before this date
+      }
+
+    When date_from / date_to are provided, only findings from scans within that
+    window are included — so Q1 and Q2 reports never contain each other's data.
+    """
+    try:
+        import openpyxl
+        from openpyxl.styles import Font, PatternFill, Alignment
+    except ImportError:
+        return jsonify({'error': 'openpyxl not installed. Run: pip install openpyxl'}), 500
+
+    os.makedirs(_AUDIT_REPORTS_DIR, exist_ok=True)
+
+    body           = request.json or {}
+    targets_filter = set(body.get('targets', [])) or None
+    now            = datetime.now()
+    timestamp      = now.strftime('%Y-%m-%d_%H%M%S')
+    audit_label    = body.get('audit_label') or _get_quarter_label(now)
+    date_from_str  = body.get('date_from', '').strip()   # 'YYYY-MM-DD'
+    date_to_str    = body.get('date_to', '').strip()     # 'YYYY-MM-DD'
+
+    # Parse optional date window
+    date_from = date_to = None
+    try:
+        if date_from_str:
+            date_from = datetime.strptime(date_from_str, '%Y-%m-%d').date()
+        if date_to_str:
+            date_to = datetime.strptime(date_to_str, '%Y-%m-%d').date()
+    except ValueError:
+        return jsonify({'error': 'Invalid date format. Use YYYY-MM-DD.'}), 400
+
+    # Collect findings, applying date window if specified
+    all_findings = []
+    for target, scan_date, scan_time, finding in _all_reports_findings(targets_filter):
+        # Date window filter
+        if date_from or date_to:
+            try:
+                sd = datetime.strptime(scan_date, '%Y-%m-%d').date() if scan_date else None
+            except ValueError:
+                sd = None
+            if sd:
+                if date_from and sd < date_from:
+                    continue
+                if date_to and sd > date_to:
+                    continue
+        f = dict(finding)
+        f['_target']    = target
+        f['_scan_date'] = scan_date
+        f['_scan_time'] = scan_time
+        all_findings.append(f)
+
+    date_range_note = ''
+    if date_from or date_to:
+        date_range_note = f'Date range: {date_from_str or "start"} → {date_to_str or "now"}'
+
+    generated = []
+
+    def _make_xlsx(sheet_builder, report_name: str, findings: list) -> dict:
+        """Create one xlsx file, never overwriting existing files."""
+        filename  = f'{report_name}_{timestamp}.xlsx'
+        filepath  = Path(_AUDIT_REPORTS_DIR) / filename
+
+        # Guarantee uniqueness — add microseconds if somehow the file exists
+        if filepath.exists():
+            filename = f'{report_name}_{now.strftime("%Y-%m-%d_%H%M%S%f")}.xlsx'
+            filepath = Path(_AUDIT_REPORTS_DIR) / filename
+
+        wb = openpyxl.Workbook()
+        # Remove default sheet
+        if 'Sheet' in wb.sheetnames:
+            del wb['Sheet']
+
+        # Cover sheet
+        cover = wb.create_sheet('Audit Info', 0)
+        cover['A1'] = 'Spybees Quarterly Audit Report'
+        cover['A1'].font = Font(bold=True, size=16, color='FF6A0DAD')
+        cover['A2'] = f'Report: {report_name}'
+        cover['A3'] = f'Audit Period: {audit_label}'
+        cover['A4'] = f'Generated: {now.strftime("%Y-%m-%d %H:%M:%S")}'
+        cover['A5'] = f'Total Findings: {len(findings)}'
+        if date_range_note:
+            cover['A6'] = date_range_note
+            cover['A7'] = 'Note: This report is independent. Previous audit reports are not modified.'
+        else:
+            cover['A6'] = 'Note: This report is independent. Previous audit reports are not modified.'
+        cover.column_dimensions['A'].width = 60
+
+        sheet_builder(findings, wb)
+
+        wb.save(str(filepath))
+        return {
+            'filename':     filename,
+            'filepath':     str(filepath),
+            'findings':     len(findings),
+            'download_url': f'/api/audit-reports/download/{filename}',
+        }
+
+    # ── 1. Specialised reports (WPScan / Dirsearch / JS Disclosure) ──────────
+    wp_findings  = [f for f in all_findings if f.get('module') == 'wordpress_scan']
+    dir_findings = [f for f in all_findings
+                    if f.get('type') == 'directory_enum' or f.get('module') == 'directory_enum']
+    js_findings  = [f for f in all_findings
+                    if f.get('module') == 'js_analysis'
+                    and f.get('type') in ('js_secret', 'secretfinder')]
+
+    generated.append(_make_xlsx(_build_wpscan_xlsx,        'WPScan_Report',       wp_findings))
+    generated.append(_make_xlsx(_build_dirsearch_xlsx,     'Dirsearch_Report',    dir_findings))
+    generated.append(_make_xlsx(_build_js_disclosure_xlsx, 'JS_Disclosure_Report', js_findings))
+
+    # ── 2. All-tools combined xlsx (one sheet per tool, same as Tool Export) ─
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.utils import get_column_letter
+
+    SEV_COLORS = {
+        'critical': 'FFD32F2F', 'high': 'FFF57C00',
+        'medium': 'FFF9A825',   'low':  'FF1565C0', 'info': 'FF546E7A',
+    }
+    SHEET_COLORS = {
+        'nmap_scan':          'FF1565C0', 'nuclei':             'FFD32F2F',
+        'nikto':              'FFF57C00', 'wordpress_scan':     'FF6A0DAD',
+        'directory_enum':     'FF1565C0', 'js_analysis':        'FF00695C',
+        'subdomain_discovery':'FF0097A7', 'ssl_tls':            'FF2E7D32',
+        'security_headers':   'FF4527A0', 'cors_check':         'FF6D4C41',
+        'info_disclosure':    'FF558B2F', 'openvas_scan':       'FFB71C1C',
+        'default':            'FF37474F',
+    }
+
+    # Group findings by module
+    from collections import defaultdict
+    by_module: dict = defaultdict(list)
+    for f in all_findings:
+        mod = f.get('module', 'unknown')
+        by_module[mod].append(f)
+
+    all_tools_wb = openpyxl.Workbook()
+    if 'Sheet' in all_tools_wb.sheetnames:
+        del all_tools_wb['Sheet']
+
+    # Cover sheet
+    cov = all_tools_wb.create_sheet('Audit Info', 0)
+    cov['A1'] = 'Spybees Quarterly Audit — All Tools'
+    cov['A1'].font = Font(bold=True, size=16, color='FF6A0DAD')
+    cov['A2'] = f'Audit Period: {audit_label}'
+    cov['A3'] = f'Generated: {now.strftime("%Y-%m-%d %H:%M:%S")}'
+    cov['A4'] = f'Total Findings: {len(all_findings)}'
+    if date_range_note:
+        cov['A5'] = date_range_note
+    cov['A6'] = 'Note: Each sheet = one tool. Historical reports are not modified.'
+    cov.column_dimensions['A'].width = 60
+
+    # Summary sheet
+    sum_ws = all_tools_wb.create_sheet('Summary', 1)
+    sum_headers = ['Tool', 'Findings', 'Critical', 'High', 'Medium', 'Low', 'Info']
+    sh_fill = PatternFill('solid', fgColor='FF37474F')
+    sh_font = Font(bold=True, color='FFFFFFFF', size=11)
+    thin = Side(style='thin', color='FFD0D0D0')
+    bdr  = Border(left=thin, right=thin, top=thin, bottom=thin)
+    for col, h in enumerate(sum_headers, 1):
+        c = sum_ws.cell(row=1, column=col, value=h)
+        c.font = sh_fill and sh_font; c.fill = sh_fill; c.border = bdr
+        c.alignment = Alignment(horizontal='center')
+    for row_i, (mod, mfinds) in enumerate(sorted(by_module.items()), 2):
+        sev_count = {s: sum(1 for f in mfinds if f.get('severity','').lower() == s)
+                     for s in ('critical','high','medium','low','info')}
+        for col, val in enumerate([mod, len(mfinds), sev_count['critical'],
+                                    sev_count['high'], sev_count['medium'],
+                                    sev_count['low'],  sev_count['info']], 1):
+            c = sum_ws.cell(row=row_i, column=col, value=val)
+            c.border = bdr
+            c.alignment = Alignment(horizontal='center' if col > 1 else 'left')
+    for i, w in enumerate([28, 12, 12, 10, 12, 10, 10], 1):
+        sum_ws.column_dimensions[get_column_letter(i)].width = w
+
+    # One sheet per tool
+    for mod, mfinds in sorted(by_module.items()):
+        sheet_name = mod.replace('_', ' ').title()[:31]  # xlsx sheet name max 31 chars
+        fill_color = SHEET_COLORS.get(mod, SHEET_COLORS['default'])
+
+        # Choose columns based on module type
+        if mod == 'directory_enum':
+            headers = ['Target', 'Scan Date', 'URL', 'Path', 'Status', 'Size (bytes)', 'Remarks', 'Severity']
+        elif mod == 'js_analysis':
+            headers = ['Target', 'Scan Date', 'JS File', 'Finding Type', 'Severity', 'Matched Value', 'Description', 'Recommendation']
+        elif mod == 'wordpress_scan':
+            headers = ['Target', 'Scan Date', 'URL', 'Finding Type', 'Severity', 'Detail', 'Description', 'Recommendation']
+        elif mod == 'nmap_scan':
+            headers = ['Target', 'Scan Date', 'Host', 'Port', 'Protocol', 'Service', 'State', 'Severity', 'Description']
+        elif mod == 'nuclei':
+            headers = ['Target', 'Scan Date', 'URL', 'Template', 'Severity', 'Title', 'Description', 'CVE']
+        elif mod == 'openvas_scan':
+            headers = ['Target', 'Scan Date', 'Host', 'Port', 'Severity', 'CVSS', 'Title', 'Solution']
+        else:
+            headers = ['Target', 'Scan Date', 'URL', 'Severity', 'Title', 'Description', 'Recommendation', 'Status']
+
+        ws = all_tools_wb.create_sheet(sheet_name)
+        h_fill = PatternFill('solid', fgColor=fill_color)
+        h_font = Font(bold=True, color='FFFFFFFF', size=10)
+        for col, h in enumerate(headers, 1):
+            c = ws.cell(row=1, column=col, value=h)
+            c.font = h_font; c.fill = h_fill; c.border = bdr
+            c.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+
+        for row_i, f in enumerate(mfinds, 2):
+            sev = f.get('severity', 'info').lower()
+            sev_fill = PatternFill('solid', fgColor=SEV_COLORS.get(sev, 'FF546E7A'))
+            sev_font = Font(bold=True, color='FFFFFFFF', size=9)
+
+            if mod == 'directory_enum':
+                row_vals = [
+                    f.get('_target', ''), f.get('_scan_date', ''),
+                    f.get('url', ''), f.get('path', ''),
+                    f.get('status', 200), f.get('size', ''),
+                    f.get('remarks', ''), sev.capitalize(),
+                ]
+            elif mod == 'js_analysis':
+                row_vals = [
+                    f.get('_target', ''), f.get('_scan_date', ''),
+                    f.get('target', ''), f.get('finding_type') or f.get('secret_type', ''),
+                    sev.capitalize(), f.get('matched_value') or f.get('match', '')[:60],
+                    f.get('description', '')[:300], f.get('recommendation', ''),
+                ]
+            elif mod == 'wordpress_scan':
+                row_vals = [
+                    f.get('_target', ''), f.get('_scan_date', ''),
+                    f.get('url') or f.get('target', ''),
+                    f.get('finding_type') or f.get('type', ''),
+                    sev.capitalize(),
+                    f.get('plugin') or f.get('theme') or f.get('version') or f.get('username') or f.get('title', ''),
+                    f.get('description', '')[:300], f.get('recommendation', ''),
+                ]
+            elif mod == 'nmap_scan':
+                row_vals = [
+                    f.get('_target', ''), f.get('_scan_date', ''),
+                    f.get('host', f.get('target', '')), f.get('port', ''),
+                    f.get('protocol', ''), f.get('service', ''),
+                    f.get('state', ''), sev.capitalize(), f.get('description', '')[:200],
+                ]
+            elif mod == 'nuclei':
+                row_vals = [
+                    f.get('_target', ''), f.get('_scan_date', ''),
+                    f.get('url') or f.get('target', ''), f.get('template_id', ''),
+                    sev.capitalize(), f.get('title') or f.get('name', ''),
+                    f.get('description', '')[:300], f.get('cve_ids', ''),
+                ]
+            elif mod == 'openvas_scan':
+                row_vals = [
+                    f.get('_target', ''), f.get('_scan_date', ''),
+                    f.get('host', f.get('target', '')), f.get('port', ''),
+                    sev.capitalize(), f.get('cvss_score', ''),
+                    f.get('title') or f.get('name', ''), f.get('solution', '')[:200],
+                ]
+            else:
+                row_vals = [
+                    f.get('_target', ''), f.get('_scan_date', ''),
+                    f.get('url') or f.get('target', ''), sev.capitalize(),
+                    f.get('title') or f.get('name', ''), f.get('description', '')[:300],
+                    f.get('recommendation', ''), f.get('status', ''),
+                ]
+
+            for col, val in enumerate(row_vals, 1):
+                c = ws.cell(row=row_i, column=col, value=val)
+                c.alignment = Alignment(wrap_text=True, vertical='top')
+                c.border = bdr
+                # Highlight severity column
+                sev_col = 5 if mod in ('directory_enum', 'js_analysis', 'wordpress_scan',
+                                        'nmap_scan', 'nuclei', 'openvas_scan') else 4
+                if col == sev_col:
+                    c.fill = sev_fill; c.font = sev_font
+
+        # Auto-width columns
+        for col in range(1, len(headers) + 1):
+            ws.column_dimensions[get_column_letter(col)].width = 22 if col > 2 else 30
+        ws.row_dimensions[1].height = 20
+
+    # Save combined workbook
+    combined_name = f'Quarterly_Audit_ALL_{audit_label}_{timestamp}.xlsx'
+    combined_path = Path(_AUDIT_REPORTS_DIR) / combined_name
+    if combined_path.exists():
+        combined_name = f'Quarterly_Audit_ALL_{audit_label}_{now.strftime("%Y-%m-%d_%H%M%S%f")}.xlsx'
+        combined_path = Path(_AUDIT_REPORTS_DIR) / combined_name
+    all_tools_wb.save(str(combined_path))
+    generated.insert(0, {
+        'filename':     combined_name,
+        'filepath':     str(combined_path),
+        'findings':     len(all_findings),
+        'download_url': f'/api/audit-reports/download/{combined_name}',
+        'label':        f'All Tools — {len(by_module)} sheets',
+    })
+
+    return jsonify({
+        'success':        True,
+        'audit_label':    audit_label,
+        'timestamp':      timestamp,
+        'date_range':     date_range_note or None,
+        'total_findings': len(all_findings),
+        'reports':        generated,
+        'message':        (f'{len(generated)} audit reports generated for {audit_label}. '
+                           'Historical reports were not modified.'),
+    })
+
+
+# ---------------------------------------------------------------------------
+# Sanity Check
+# ---------------------------------------------------------------------------
+
+@app.route('/sanity-check')
+def sanity_check_page():
+    """Domain sanity check dashboard."""
+    base = Path(__file__).parent.parent / 'reports'
+    targets = set()
+    if base.exists():
+        for entry in base.iterdir():
+            jf = entry / 'report.json'
+            if not jf.exists():
+                continue
+            try:
+                with open(jf) as f:
+                    data = json.load(f)
+                t = data.get('target', '').strip()
+                if t:
+                    targets.add(t)
+            except Exception:
+                continue
+    return render_template('sanity_check.html', targets=sorted(targets))
+
+
+@app.route('/api/sanity-check', methods=['POST'])
+def api_sanity_check():
+    """Run domain sanity checks against a list of targets.
+
+    Body JSON: { "targets": ["example.com", ...] }
+    Returns:   { "results": [ {target, dns, http, https, ssl, redirects, headers, status}, ... ] }
+    """
+    import socket as _sock
+    import ssl as _ssl
+    import urllib.request as _req
+    import urllib.error as _uerr
+    from datetime import timezone as _tz, datetime as _dt
+
+    data = request.json or {}
+    raw_targets = data.get('targets', [])
+    if not raw_targets:
+        return jsonify({'error': 'No targets provided'}), 400
+
+    results = []
+
+    for raw in raw_targets[:50]:  # cap at 50
+        raw = str(raw).strip()
+        # Normalise to bare hostname
+        parsed = urlparse(raw if '://' in raw else 'https://' + raw)
+        host = parsed.hostname or raw.split('/')[0]
+        result = {
+            'target': host,
+            'dns':       {'ok': False, 'ip': '', 'error': ''},
+            'http':      {'ok': False, 'status': 0, 'error': ''},
+            'https':     {'ok': False, 'status': 0, 'error': ''},
+            'ssl':       {'ok': False, 'valid': False, 'expiry': '', 'issuer': '', 'error': ''},
+            'redirects': {'ok': True, 'chain': []},
+            'headers':   {'ok': False, 'missing': [], 'present': {}},
+            'overall':   'unknown',
+        }
+
+        # 1 — DNS resolution
+        try:
+            ip = _sock.gethostbyname(host)
+            result['dns'] = {'ok': True, 'ip': ip, 'error': ''}
+        except Exception as e:
+            result['dns'] = {'ok': False, 'ip': '', 'error': str(e)}
+            results.append({**result, 'overall': 'failed'})
+            continue
+
+        # 2 — HTTP response
+        for scheme in ('http', 'https'):
+            url = f'{scheme}://{host}'
+            try:
+                req = _req.Request(url, headers={'User-Agent': 'Spybees/1.0'})
+                with _req.urlopen(req, timeout=8) as resp:
+                    code = resp.status
+                    final_url = resp.url
+                    resp_headers = dict(resp.headers)
+                result[scheme] = {'ok': True, 'status': code, 'error': ''}
+                if scheme == 'https':
+                    # Collect redirect chain
+                    if final_url.rstrip('/') != url.rstrip('/'):
+                        result['redirects']['chain'].append({'from': url, 'to': final_url})
+                    # Security headers check
+                    _SECURITY_HEADERS = [
+                        'Strict-Transport-Security',
+                        'X-Frame-Options',
+                        'X-Content-Type-Options',
+                        'Content-Security-Policy',
+                        'Referrer-Policy',
+                        'Permissions-Policy',
+                    ]
+                    present = {}
+                    missing = []
+                    for h in _SECURITY_HEADERS:
+                        val = resp_headers.get(h, resp_headers.get(h.lower(), ''))
+                        if val:
+                            present[h] = val
+                        else:
+                            missing.append(h)
+                    result['headers'] = {'ok': len(missing) == 0, 'missing': missing, 'present': present}
+            except _uerr.HTTPError as e:
+                result[scheme] = {'ok': False, 'status': e.code, 'error': str(e)}
+            except Exception as e:
+                result[scheme] = {'ok': False, 'status': 0, 'error': str(e)[:120]}
+
+        # 3 — SSL certificate
+        try:
+            ctx = _ssl.create_default_context()
+            with _sock.create_connection((host, 443), timeout=8) as raw_sock:
+                with ctx.wrap_socket(raw_sock, server_hostname=host) as tls_sock:
+                    cert = tls_sock.getpeercert()
+                    not_after = cert.get('notAfter', '')
+                    issuer_dict = dict(x[0] for x in cert.get('issuer', []))
+                    issuer = issuer_dict.get('organizationName', issuer_dict.get('commonName', 'Unknown'))
+                    # Parse expiry
+                    expiry_str = ''
+                    valid = True
+                    if not_after:
+                        try:
+                            exp_dt = _dt.strptime(not_after, '%b %d %H:%M:%S %Y %Z').replace(tzinfo=_tz.utc)
+                            expiry_str = exp_dt.strftime('%Y-%m-%d')
+                            if exp_dt < _dt.now(_tz.utc):
+                                valid = False
+                        except Exception:
+                            expiry_str = not_after
+                    result['ssl'] = {'ok': valid, 'valid': valid, 'expiry': expiry_str, 'issuer': issuer, 'error': ''}
+        except _ssl.SSLCertVerificationError as e:
+            result['ssl'] = {'ok': False, 'valid': False, 'expiry': '', 'issuer': '', 'error': str(e)[:120]}
+        except Exception as e:
+            result['ssl'] = {'ok': False, 'valid': False, 'expiry': '', 'issuer': '', 'error': str(e)[:120]}
+
+        # Overall status
+        checks = [result['dns']['ok'], result['https']['ok'], result['ssl']['ok']]
+        if all(checks):
+            overall = 'ok'
+        elif any(checks):
+            overall = 'warning'
+        else:
+            overall = 'failed'
+        result['overall'] = overall
+
+        results.append(result)
+
+    return jsonify({'results': results})
+
+
+# ---------------------------------------------------------------------------
+# Takeover Detection Results
+# ---------------------------------------------------------------------------
+
+@app.route('/takeover')
+def takeover_page():
+    """Subdomain takeover detection results dashboard."""
+    return render_template('takeover.html')
+
+
+@app.route('/api/takeover/results')
+def api_takeover_results():
+    """Return aggregated takeover findings from all reports."""
+    _SERVICE_MAP = {
+        'github':     'GitHub Pages',
+        'heroku':     'Heroku',
+        'amazon_s3':  'AWS S3',
+        'azure':      'Azure',
+        'netlify':    'Netlify',
+        'shopify':    'Shopify',
+        'fastly':     'Fastly',
+        'ghost':      'Ghost.io',
+        'surge':      'Surge.sh',
+        'bitbucket':  'Bitbucket',
+        'statuspage': 'StatusPage.io',
+        'uservoice':  'UserVoice',
+        'zendesk':    'Zendesk',
+        'wordpress':  'WordPress',
+        'tumblr':     'Tumblr',
+        'unbounce':   'Unbounce',
+        'vercel':     'Vercel',
+        'cloudfront': 'CloudFront',
+        'cname_not_found': 'Unknown (NXDOMAIN)',
+    }
+
+    _CNAME_SERVICE_MAP = [
+        (r'\.github\.io$|\.github\.com$',  'GitHub Pages'),
+        (r'\.heroku|herokudns',             'Heroku'),
+        (r'\.s3\.amazonaws|s3-website',     'AWS S3'),
+        (r'\.azurewebsites\.net$',          'Azure'),
+        (r'\.netlify\.app$|\.netlify\.com$','Netlify'),
+        (r'\.vercel\.app$',                 'Vercel'),
+        (r'\.pages\.dev$',                  'Cloudflare Pages'),
+        (r'\.shopify\.com$',                'Shopify'),
+        (r'\.fastly\.net$',                 'Fastly'),
+        (r'\.surge\.sh$',                   'Surge.sh'),
+        (r'\.zendesk\.com$',                'Zendesk'),
+        (r'\.wordpress\.com$',              'WordPress'),
+        (r'\.tumblr\.com$',                 'Tumblr'),
+    ]
+
+    findings_out = []
+    seen = set()
+
+    for target, scan_date, scan_time, finding in _all_reports_findings():
+        if finding.get('module') != 'takeover_detection':
+            continue
+
+        subdomain = finding.get('target', target)
+        cname     = finding.get('cname', '')
+        ftype     = finding.get('type', '')
+        service   = finding.get('service', '')
+        fp        = finding.get('fingerprint', '')
+        template  = finding.get('template', '')
+        severity  = finding.get('severity', 'info')
+
+        # Determine service provider — prefer the stored provider field (new findings),
+        # fall back to mapping for legacy findings that only have service/cname
+        provider = (finding.get('provider', '')
+                    or _SERVICE_MAP.get(service, service.replace('_', ' ').title() if service else ''))
+        if not provider and cname:
+            import re as _re
+            for pattern, pname in _CNAME_SERVICE_MAP:
+                if _re.search(pattern, cname, _re.IGNORECASE):
+                    provider = pname
+                    break
+
+        # Determine display status — prefer stored validation_status (new findings),
+        # derive from type/severity for legacy findings
+        stored_status = finding.get('validation_status', '')
+        if stored_status in ('Vulnerable', 'Candidate', 'Safe'):
+            status = stored_status
+        elif ftype in ('dangling_cname', 'takeover_fingerprint', 'nuclei_takeover') or severity == 'critical':
+            status = 'Vulnerable'
+        elif ftype == 'susceptible_cname' or severity in ('high', 'medium'):
+            status = 'Candidate'
+        else:
+            status = 'Safe'
+
+        # Proof: prefer stored proof field, then legacy fields
+        proof = (finding.get('proof', '')
+                 or fp or template
+                 or finding.get('pattern', '')
+                 or finding.get('description', '')[:120])
+
+        key = (subdomain, cname, ftype)
+        if key in seen:
+            continue
+        seen.add(key)
+
+        findings_out.append({
+            'subdomain':  subdomain,
+            'cname':      cname,
+            'provider':   provider or 'Unknown',
+            'status':     status,
+            'severity':   severity,
+            'proof':      proof,
+            'type':       ftype,
+            'scan_date':  scan_date,
+            'target':     target,
+        })
+
+    # Sort: Vulnerable first, then Candidate, then Safe
+    _order = {'Vulnerable': 0, 'Candidate': 1, 'Safe': 2}
+    findings_out.sort(key=lambda x: (_order.get(x['status'], 3), x['subdomain']))
+
+    return jsonify({'success': True, 'results': findings_out, 'total': len(findings_out)})
+
+
+# ---------------------------------------------------------------------------
+# Nmap open-ports summary API
+# ---------------------------------------------------------------------------
+
+@app.route('/api/nmap/open-ports')
+def api_nmap_open_ports():
+    """Return aggregated open-ports table from all nmap findings."""
+    from collections import defaultdict
+    ports_by_target: dict = defaultdict(set)
+    services_by_target: dict = defaultdict(dict)
+
+    for target, scan_date, scan_time, finding in _all_reports_findings():
+        if finding.get('module') != 'nmap_scan':
+            continue
+        port = finding.get('port')
+        if not port:
+            continue
+        try:
+            pnum = int(port)
+        except (ValueError, TypeError):
+            continue
+        ports_by_target[target].add(pnum)
+        svc = finding.get('service', '')
+        if svc and pnum not in services_by_target[target]:
+            services_by_target[target][pnum] = svc
+
+    results = []
+    for target, ports in sorted(ports_by_target.items()):
+        port_list = sorted(ports)
+        results.append({
+            'target':     target,
+            'open_ports': ', '.join(str(p) for p in port_list),
+            'port_count': len(port_list),
+            'services':   {str(p): services_by_target[target].get(p, '') for p in port_list},
+        })
+
+    return jsonify({'success': True, 'results': results, 'total': len(results)})
+
+
+# ---------------------------------------------------------------------------
+# JS Analysis findings API
+# ---------------------------------------------------------------------------
+
+@app.route('/api/js-analysis/findings')
+def api_js_analysis_findings():
+    """Return structured JS analysis findings grouped by JS file URL."""
+    from collections import defaultdict
+
+    _JS_CATEGORY_MAP = {
+        'Email Address': 'email',
+        'Mailchimp API Key': 'email',
+        'Generic API Key': 'api_key',
+        'Google API Key': 'api_key',
+        'AWS Access Key': 'api_key',
+        'AWS Secret Key': 'api_key',
+        'Stripe API Key': 'api_key',
+        'Sendgrid API Key': 'api_key',
+        'Twilio API Key': 'api_key',
+        'GitHub Token': 'token',
+        'Google OAuth': 'token',
+        'Slack Token': 'token',
+        'Slack Webhook': 'token',
+        'JWT Token': 'token',
+        'Private Key': 'private_key',
+        'Basic Auth URL': 'credentials',
+        'Password in Variable': 'credentials',
+        'Firebase URL': 'url',
+        'Internal IP': 'internal_ip',
+    }
+
+    by_url: dict = defaultdict(lambda: {'target': '', 'vulnerable_url': '', 'findings': defaultdict(list), 'severity': 'info', 'scan_date': ''})
+
+    for target, scan_date, _, finding in _all_reports_findings():
+        if finding.get('module') != 'js_analysis':
+            continue
+        js_url = finding.get('target', '')
+        if not js_url:
+            continue
+        entry = by_url[js_url]
+        entry['target']       = target
+        entry['vulnerable_url'] = js_url
+        entry['scan_date']    = scan_date
+
+        stype = finding.get('secret_type', '')
+        match = finding.get('match', finding.get('finding', ''))
+        sev   = finding.get('severity', 'info')
+        if stype and match:
+            cat = _JS_CATEGORY_MAP.get(stype, 'other')
+            if match not in entry['findings'][cat]:
+                entry['findings'][cat].append(match)
+            # Escalate severity
+            _sev_order = ['info', 'low', 'medium', 'high', 'critical']
+            if _sev_order.index(sev) > _sev_order.index(entry['severity']):
+                entry['severity'] = sev
+
+    results = []
+    for url, entry in sorted(by_url.items()):
+        results.append({
+            'target':        entry['target'],
+            'vulnerable_url': entry['vulnerable_url'],
+            'findings':      dict(entry['findings']),
+            'severity':      entry['severity'],
+            'scan_date':     entry['scan_date'],
+        })
+
+    results.sort(key=lambda x: x['severity'], reverse=True)
+    return jsonify({'success': True, 'results': results, 'total': len(results)})
+
+
+# ---------------------------------------------------------------------------
 # WebSocket handlers
 # ---------------------------------------------------------------------------
 
 @socketio.on('connect')
 def handle_connect():
     global _metrics_thread_started
-    emit('connected', {'message': 'Connected to WebBox'})
+    emit('connected', {'message': 'Connected to Spybees'})
     with _metrics_thread_lock:
         if not _metrics_thread_started:
             socketio.start_background_task(_metrics_broadcaster)
@@ -3347,6 +4329,6 @@ if __name__ == '__main__':
     _load_scan_history_from_disk()
     _build_scanned_cache()
     _reload_schedules_into_apscheduler()
-    print("WebBox Dashboard starting...")
+    print("Spybees Dashboard starting...")
     print("Access at: http://localhost:5000")
     socketio.run(app, host='0.0.0.0', port=5000, debug=False, use_reloader=False, allow_unsafe_werkzeug=True)

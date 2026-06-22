@@ -27,6 +27,10 @@ scan_logs/
 !scan_logs/.gitkeep
 uploads/
 !frontend/reports/.gitkeep
+frontend/audit_reports/
+
+# Accidental pip install artifact files
+=*
 
 # Docker volumes (if mounted locally)
 postgres-data/

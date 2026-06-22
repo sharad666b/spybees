@@ -1,0 +1,223 @@
+{% extends "base.html" %}
+{% block title %}Subdomain Takeover — Spybees{% endblock %}
+{% block topbar_icon %}flag-fill{% endblock %}
+{% block topbar_title %}Subdomain Takeover Detection{% endblock %}
+
+{% block content %}
+<style>
+.tk-table { width:100%; border-collapse:collapse; font-size:13px; }
+.tk-table th {
+    padding: 10px 14px; background: #f8f9fc; color: var(--text-muted);
+    font-weight: 700; font-size: 11px; text-transform: uppercase;
+    letter-spacing: .6px; border-bottom: 2px solid var(--border-color);
+    text-align: left; white-space: nowrap;
+}
+.tk-table td { padding: 11px 14px; border-bottom: 1px solid var(--border-color); vertical-align: middle; }
+.tk-table tr:last-child td { border-bottom: none; }
+.tk-table tr:hover td { background: #f8f9fc; }
+
+[data-theme="dark"] .tk-table th { background: var(--card-bg) !important; }
+[data-theme="dark"] .tk-table tr:hover td { background: rgba(255,255,255,.03) !important; }
+
+.status-badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; font-weight: 700; padding: 3px 10px;
+    border-radius: 20px; white-space: nowrap;
+}
+.status-vulnerable { background: rgba(239,68,68,.15);  color: #dc2626; }
+.status-candidate  { background: rgba(234,179,8,.15);  color: #d97706; }
+.status-safe       { background: rgba(34,197,94,.15);  color: #16a34a; }
+
+.proof-cell { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: help; }
+
+.filter-bar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:18px; }
+.filter-bar input, .filter-bar select {
+    background: var(--card-bg); border: 1px solid var(--border-color);
+    border-radius: 8px; padding: 7px 12px; font-size: 13px;
+    color: var(--text-main); outline: none;
+}
+.filter-bar input:focus, .filter-bar select:focus { border-color: var(--accent); }
+
+.sum-row { display:flex; gap:14px; flex-wrap:wrap; margin-bottom:22px; }
+.sum-box {
+    background: var(--card-bg); border: 1px solid var(--border-color);
+    border-radius: 10px; padding: 14px 22px; text-align: center; min-width: 110px;
+}
+.sum-box .num { font-size: 1.9rem; font-weight: 800; }
+.sum-box .lbl { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+
+.empty-msg { text-align:center; padding:60px; color:var(--text-muted); }
+.empty-msg i { font-size:48px; opacity:.3; }
+</style>
+
+<div class="wb-page-header">
+    <h1><i class="bi bi-flag-fill"></i> Subdomain Takeover Detection</h1>
+    <p>Aggregated takeover findings from all completed scans — using existing subdomain enumeration data (no re-scan).</p>
+</div>
+
+<!-- Summary -->
+<div class="sum-row" id="sumRow" style="display:none;">
+    <div class="sum-box"><div class="num" id="sumVuln"  style="color:#dc2626;">0</div><div class="lbl">🚨 Vulnerable</div></div>
+    <div class="sum-box"><div class="num" id="sumCand"  style="color:#d97706;">0</div><div class="lbl">⚠️ Candidate</div></div>
+    <div class="sum-box"><div class="num" id="sumSafe"  style="color:#16a34a;">0</div><div class="lbl">✅ Safe</div></div>
+    <div class="sum-box"><div class="num" id="sumTotal" style="color:var(--accent);">0</div><div class="lbl">Total</div></div>
+</div>
+
+<!-- Filters -->
+<div class="filter-bar">
+    <input id="searchInput" type="text" placeholder="🔍 Search subdomain / provider…" oninput="filterTable()" style="min-width:240px;">
+    <select id="statusFilter" onchange="filterTable()">
+        <option value="">All Statuses</option>
+        <option value="Vulnerable">🚨 Vulnerable</option>
+        <option value="Candidate">⚠️ Candidate</option>
+        <option value="Safe">✅ Safe</option>
+    </select>
+    <button class="btn-wb btn-wb-sm" onclick="loadResults()">
+        <i class="bi bi-arrow-clockwise"></i> Refresh
+    </button>
+    <button class="btn-wb btn-wb-sm btn-wb-outline" onclick="exportCSV()">
+        <i class="bi bi-filetype-csv"></i> Export CSV
+    </button>
+</div>
+
+<!-- Table -->
+<div class="wb-card">
+    <div class="wb-card-body" style="padding:0;">
+        <div id="loadingMsg" style="text-align:center;padding:40px;color:var(--text-muted);">
+            <div class="scan-spinner" style="margin:0 auto 12px;width:28px;height:28px;"></div>
+            <div style="font-size:13px;">Loading takeover findings…</div>
+        </div>
+        <div id="emptyMsg" class="empty-msg" style="display:none;">
+            <i class="bi bi-flag"></i>
+            <p>No takeover findings yet.<br>Run a scan with <strong>Subdomain Takeover</strong> module enabled.</p>
+        </div>
+        <div id="tableWrap" style="display:none; overflow-x:auto;">
+            <table class="tk-table" id="tkTable">
+                <thead>
+                    <tr>
+                        <th>Status</th>
+                        <th>Subdomain</th>
+                        <th>CNAME</th>
+                        <th>Service Provider</th>
+                        <th>Proof</th>
+                        <th>Scan Date</th>
+                    </tr>
+                </thead>
+                <tbody id="tkBody"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+let _allResults = [];
+
+async function loadResults() {
+    document.getElementById('loadingMsg').style.display = '';
+    document.getElementById('tableWrap').style.display  = 'none';
+    document.getElementById('emptyMsg').style.display   = 'none';
+    document.getElementById('sumRow').style.display     = 'none';
+
+    try {
+        const res  = await fetch('/api/takeover/results');
+        const data = await res.json();
+        if (!data.success) { showError('Failed to load results.'); return; }
+        _allResults = data.results || [];
+        renderSummary(_allResults);
+        filterTable();
+    } catch(e) {
+        showError('Error: ' + e.message);
+    } finally {
+        document.getElementById('loadingMsg').style.display = 'none';
+    }
+}
+
+function renderSummary(results) {
+    let v = 0, c = 0, s = 0;
+    results.forEach(r => {
+        if (r.status === 'Vulnerable')       v++;
+        else if (r.status === 'Candidate')   c++;
+        else                                  s++;
+    });
+    document.getElementById('sumVuln').textContent  = v;
+    document.getElementById('sumCand').textContent  = c;
+    document.getElementById('sumSafe').textContent  = s;
+    document.getElementById('sumTotal').textContent = results.length;
+    document.getElementById('sumRow').style.display = results.length ? 'flex' : 'none';
+}
+
+function filterTable() {
+    const q   = document.getElementById('searchInput').value.toLowerCase().trim();
+    const st  = document.getElementById('statusFilter').value;
+    const filtered = _allResults.filter(r => {
+        const matchQ  = !q || r.subdomain.includes(q) || (r.provider || '').toLowerCase().includes(q) || (r.cname || '').toLowerCase().includes(q);
+        const matchSt = !st || r.status === st;
+        return matchQ && matchSt;
+    });
+    renderTable(filtered);
+}
+
+function renderTable(results) {
+    const body = document.getElementById('tkBody');
+    const wrap = document.getElementById('tableWrap');
+    const empty = document.getElementById('emptyMsg');
+
+    if (!results.length) {
+        wrap.style.display  = 'none';
+        empty.style.display = '';
+        return;
+    }
+    empty.style.display = 'none';
+    wrap.style.display  = '';
+
+    body.innerHTML = results.map(r => {
+        const sbCls = r.status === 'Vulnerable' ? 'status-vulnerable'
+                    : r.status === 'Candidate'  ? 'status-candidate'
+                    : 'status-safe';
+        const sbIcon = r.status === 'Vulnerable' ? '🚨'
+                     : r.status === 'Candidate'  ? '⚠️'
+                     : '✅';
+        const proof = escHtml(r.proof || '—');
+        return `<tr>
+            <td><span class="status-badge ${sbCls}">${sbIcon} ${escHtml(r.status)}</span></td>
+            <td style="font-family:monospace;font-size:12px;">${escHtml(r.subdomain)}</td>
+            <td style="font-family:monospace;font-size:12px;color:var(--text-muted);">${escHtml(r.cname || '—')}</td>
+            <td>${escHtml(r.provider || '—')}</td>
+            <td class="proof-cell" title="${proof}">${proof}</td>
+            <td style="color:var(--text-muted);font-size:12px;">${escHtml(r.scan_date || '—')}</td>
+        </tr>`;
+    }).join('');
+}
+
+function showError(msg) {
+    document.getElementById('loadingMsg').style.display = 'none';
+    document.getElementById('tableWrap').style.display  = 'none';
+    document.getElementById('emptyMsg').style.display   = '';
+    document.getElementById('emptyMsg').innerHTML =
+        `<i class="bi bi-exclamation-triangle" style="color:#ef4444;"></i><p style="color:#ef4444;">${escHtml(msg)}</p>`;
+}
+
+function exportCSV() {
+    const rows = _allResults;
+    if (!rows.length) { showToast('No data to export.', 'warning'); return; }
+    const headers = ['Subdomain', 'CNAME', 'Service Provider', 'Status', 'Proof', 'Scan Date', 'Target'];
+    const lines = [headers.join(',')];
+    rows.forEach(r => {
+        lines.push([
+            csvEsc(r.subdomain), csvEsc(r.cname), csvEsc(r.provider),
+            csvEsc(r.status),    csvEsc(r.proof),  csvEsc(r.scan_date), csvEsc(r.target),
+        ].join(','));
+    });
+    const blob = new Blob([lines.join('\n')], {type: 'text/csv'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'takeover_results.csv';
+    a.click();
+}
+
+function csvEsc(v) { const s = String(v || ''); return '"' + s.replace(/"/g, '""') + '"'; }
+function escHtml(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+loadResults();
+</script>
+{% endblock %}

@@ -1,0 +1,426 @@
+{% extends "base.html" %}
+{% block title %}Quarterly Audit — Spybees{% endblock %}
+{% block topbar_icon %}calendar2-check-fill{% endblock %}
+{% block topbar_title %}Quarterly Audit Reports{% endblock %}
+
+{% block content %}
+<style>
+.audit-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 22px 26px;
+    margin-bottom: 22px;
+}
+.audit-card h5 {
+    font-weight: 700;
+    font-size: 15px;
+    color: var(--text-main);
+    margin-bottom: 6px;
+}
+.audit-card p {
+    font-size: 13px;
+    color: var(--text-muted);
+    margin: 0;
+}
+.gen-btn {
+    background: linear-gradient(135deg, var(--accent) 0%, #5b21b6 100%);
+    color: #fff;
+    border: none;
+    border-radius: 9px;
+    padding: 11px 26px;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: opacity .2s;
+}
+.gen-btn:hover { opacity: .88; }
+.gen-btn:disabled { opacity: .5; cursor: not-allowed; }
+.dl-btn {
+    background: rgba(124,58,237,.1);
+    color: var(--accent);
+    border: 1.5px solid var(--accent);
+    border-radius: 7px;
+    padding: 5px 14px;
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: all .2s;
+}
+.dl-btn:hover { background: var(--accent); color: #fff; }
+.report-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.report-row:not(:last-child) { margin-bottom: 8px; }
+.badge-report {
+    font-size: 10px;
+    padding: 3px 9px;
+    border-radius: 20px;
+    font-weight: 700;
+    background: rgba(124,58,237,.1);
+    color: var(--accent);
+}
+.info-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 14px;
+    margin-bottom: 24px;
+}
+.info-box {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    padding: 16px 20px;
+}
+.info-box .lbl { font-size: 11px; color: var(--text-muted); font-weight: 700; text-transform: uppercase; letter-spacing: .6px; }
+.info-box .val { font-size: 1.4rem; font-weight: 800; color: var(--accent); margin-top: 4px; }
+#genLog {
+    background: #0d0d1a;
+    color: #a3e635;
+    font-family: monospace;
+    font-size: 12px;
+    border-radius: 8px;
+    padding: 14px 16px;
+    min-height: 80px;
+    max-height: 260px;
+    overflow-y: auto;
+    display: none;
+    margin-top: 16px;
+    white-space: pre-wrap;
+}
+</style>
+
+<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:24px;">
+    <div>
+        <h1 style="margin:0;font-size:1.6rem;font-weight:800;">
+            <i class="bi bi-calendar2-check-fill" style="color:var(--accent);"></i> Quarterly Audit Reports
+        </h1>
+        <p style="margin:4px 0 0;color:var(--text-muted);font-size:13px;">
+            Generate independent xlsx reports for each audit period. Historical reports are never modified.
+        </p>
+    </div>
+    <button class="gen-btn" id="generateBtn" onclick="generateAudit()">
+        <i class="bi bi-file-earmark-plus"></i> Generate Audit Reports
+    </button>
+</div>
+
+<!-- Info boxes -->
+<div class="info-grid" id="infoGrid">
+    <div class="info-box">
+        <div class="lbl">Current Quarter</div>
+        <div class="val" id="currentQuarter">—</div>
+    </div>
+    <div class="info-box">
+        <div class="lbl">Audit Timestamp</div>
+        <div class="val" style="font-size:1rem;" id="currentTs">—</div>
+    </div>
+    <div class="info-box">
+        <div class="lbl">Reports Generated</div>
+        <div class="val" id="reportCount">{{ existing_reports|length }}</div>
+    </div>
+</div>
+
+<!-- Report isolation notice -->
+<div class="audit-card" style="border-left:4px solid #22c55e;">
+    <h5><i class="bi bi-shield-check" style="color:#22c55e;"></i> Report Isolation Guarantee</h5>
+    <p>
+        Each audit run creates <strong>entirely new</strong> xlsx files with a unique timestamp in the filename
+        (e.g., <code>WPScan_Report_2026-06-10_143000.xlsx</code>).
+        Previous reports are <strong>never appended to, merged, or overwritten</strong>.
+        Findings from different quarters always remain in separate files.
+    </p>
+</div>
+
+<!-- What gets generated -->
+<div class="audit-card" style="border-top:3px solid var(--accent);margin-bottom:18px;padding:16px 20px;">
+    <h5 style="margin-bottom:8px;"><i class="bi bi-file-earmark-excel" style="color:var(--accent);"></i>
+        <span style="background:var(--accent);color:#fff;font-size:11px;padding:2px 9px;border-radius:20px;margin-left:6px;">MAIN</span>
+        Quarterly_Audit_ALL_&lt;label&gt;_&lt;timestamp&gt;.xlsx
+    </h5>
+    <p style="margin:0 0 6px;">
+        <strong>One xlsx with every tool as a separate sheet</strong> — same data as the Tool Export page but filtered by your selected quarter.
+        Includes: Nmap, Nuclei, Nikto, WPScan, Dirsearch, JS Analysis, Subdomain Discovery, SSL/TLS, Security Headers, CORS, OpenVAS, and all other scanned modules.
+    </p>
+    <p style="margin:0;font-size:11px;color:var(--text-muted);">Also includes a Summary sheet (finding counts per tool) and an Audit Info cover sheet.</p>
+</div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:24px;">
+    <div class="audit-card" style="border-top:3px solid #6a0dad;margin-bottom:0;padding:14px 16px;">
+        <h5 style="font-size:13px;"><i class="bi bi-wordpress" style="color:#6a0dad;"></i> WPScan_Report</h5>
+        <p style="font-size:12px;">WordPress-specific: core, plugins, themes, sensitive files, misconfigurations.</p>
+    </div>
+    <div class="audit-card" style="border-top:3px solid #1565c0;margin-bottom:0;padding:14px 16px;">
+        <h5 style="font-size:13px;"><i class="bi bi-folder2-open" style="color:#1565c0;"></i> Dirsearch_Report</h5>
+        <p style="font-size:12px;">All HTTP 200 paths across current + historical assets.</p>
+    </div>
+    <div class="audit-card" style="border-top:3px solid #00695c;margin-bottom:0;padding:14px 16px;">
+        <h5 style="font-size:13px;"><i class="bi bi-filetype-js" style="color:#00695c;"></i> JS_Disclosure_Report</h5>
+        <p style="font-size:12px;">API keys, tokens, PII, internal URLs in JavaScript files.</p>
+    </div>
+</div>
+
+<!-- Date range + scope filter -->
+<div class="audit-card" style="margin-bottom:24px;">
+    <h5><i class="bi bi-calendar-range" style="color:var(--accent);"></i> Audit Period Date Range</h5>
+    <p style="margin-bottom:12px;">
+        Set a date range to <strong>isolate findings by quarter</strong>.
+        Only scans performed within this window will be included — so Q1 and Q2 reports will never contain each other's data.
+        Leave both blank to include all historical data.
+    </p>
+
+    <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px;">
+        <div>
+            <label style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.5px;display:block;margin-bottom:4px;">
+                From Date
+            </label>
+            <input type="date" id="dateFrom"
+                style="background:var(--bg-main,#f0f2f8);border:1px solid var(--border-color);
+                       border-radius:7px;padding:7px 12px;font-size:13px;color:var(--text-main);">
+        </div>
+        <div>
+            <label style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.5px;display:block;margin-bottom:4px;">
+                To Date
+            </label>
+            <input type="date" id="dateTo"
+                style="background:var(--bg-main,#f0f2f8);border:1px solid var(--border-color);
+                       border-radius:7px;padding:7px 12px;font-size:13px;color:var(--text-main);">
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button onclick="setQuickRange('q1')" class="dl-btn">Q1 (Jan–Mar)</button>
+            <button onclick="setQuickRange('q2')" class="dl-btn">Q2 (Apr–Jun)</button>
+            <button onclick="setQuickRange('q3')" class="dl-btn">Q3 (Jul–Sep)</button>
+            <button onclick="setQuickRange('q4')" class="dl-btn">Q4 (Oct–Dec)</button>
+            <button onclick="setQuickRange('clear')" class="dl-btn" style="border-color:#ef4444;color:#ef4444;">Clear</button>
+        </div>
+    </div>
+
+    <div style="border-top:1px solid var(--border-color);padding-top:12px;margin-top:4px;">
+        <h5 style="font-size:13px;"><i class="bi bi-funnel" style="color:var(--accent);"></i> Target Scope (optional)</h5>
+        <p style="margin-bottom:6px;font-size:12px;">Leave blank to include all targets. Enter one per line to narrow scope.</p>
+        <textarea id="targetsInput" rows="3" placeholder="example.com&#10;sub.example.com&#10;https://another-target.com"
+            style="width:100%;background:var(--bg-main,#f0f2f8);border:1px solid var(--border-color);
+                   border-radius:7px;padding:9px 12px;font-size:13px;font-family:monospace;
+                   color:var(--text-main);resize:vertical;"></textarea>
+    </div>
+
+    <div style="margin-top:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <label style="font-size:12px;color:var(--text-muted);">
+            <i class="bi bi-tag" style="color:var(--accent);"></i> Audit Label:
+        </label>
+        <input type="text" id="auditLabel" placeholder="e.g. Q2_2026 or June_2026"
+            style="background:var(--bg-main,#f0f2f8);border:1px solid var(--border-color);
+                   border-radius:6px;padding:5px 10px;font-size:13px;color:var(--text-main);width:200px;">
+        <span style="font-size:11px;color:var(--text-muted);">Leave blank to auto-detect from current date.</span>
+    </div>
+</div>
+
+<!-- Generation log -->
+<div id="genLog"></div>
+
+<!-- Latest generated reports (this session) -->
+<div id="latestSection" style="display:none;margin-top:24px;">
+    <h5 style="font-weight:700;margin-bottom:12px;">
+        <i class="bi bi-check-circle-fill" style="color:#22c55e;"></i> Latest Generated Reports
+    </h5>
+    <div id="latestReports"></div>
+</div>
+
+<!-- Historical audit reports -->
+<div style="margin-top:28px;">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+        <h5 style="font-weight:700;margin:0;">
+            <i class="bi bi-archive" style="color:var(--accent);"></i> Audit Report Archive
+        </h5>
+        <button class="dl-btn" onclick="loadArchive()" style="border:1.5px solid var(--border-color);color:var(--text-muted);">
+            <i class="bi bi-arrow-clockwise"></i> Refresh
+        </button>
+    </div>
+    <div id="archiveList">
+        {% if existing_reports %}
+            {% for r in existing_reports %}
+            <div class="report-row">
+                <div>
+                    <div style="font-weight:700;font-size:13px;color:var(--text-main);">
+                        <i class="bi bi-file-earmark-excel" style="color:#22c55e;"></i>
+                        {{ r.filename }}
+                    </div>
+                    <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">
+                        {{ r.created }} &nbsp;·&nbsp; {{ r.size_kb }} KB
+                    </div>
+                </div>
+                <a href="/api/audit-reports/download/{{ r.filename }}" class="dl-btn" download>
+                    <i class="bi bi-download"></i> Download
+                </a>
+            </div>
+            {% endfor %}
+        {% else %}
+            <div id="archiveEmpty" style="color:var(--text-muted);font-size:13px;padding:16px 0;">
+                <i class="bi bi-inbox"></i> No audit reports generated yet. Click "Generate Audit Reports" to create your first quarterly report.
+            </div>
+        {% endif %}
+    </div>
+</div>
+
+<script>
+// Set current quarter and timestamp on load
+(function() {
+    const now = new Date();
+    const q   = Math.ceil((now.getMonth() + 1) / 3);
+    document.getElementById('currentQuarter').textContent = `Q${q} ${now.getFullYear()}`;
+    document.getElementById('currentTs').textContent = now.toISOString().slice(0, 16).replace('T', ' ');
+})();
+
+async function generateAudit() {
+    const btn    = document.getElementById('generateBtn');
+    const log    = document.getElementById('genLog');
+    const latest = document.getElementById('latestSection');
+
+    btn.disabled = true;
+    btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Generating…';
+    log.style.display = 'block';
+    log.textContent = '[*] Starting quarterly audit report generation…\n';
+
+    const rawTargets = document.getElementById('targetsInput').value.trim();
+    const targets    = rawTargets ? rawTargets.split(/\n+/).map(t => t.trim()).filter(Boolean) : [];
+    const auditLabel = document.getElementById('auditLabel').value.trim();
+    const dateFrom   = document.getElementById('dateFrom').value.trim();
+    const dateTo     = document.getElementById('dateTo').value.trim();
+
+    const body = {};
+    if (targets.length) body.targets    = targets;
+    if (auditLabel)     body.audit_label = auditLabel;
+    if (dateFrom)       body.date_from   = dateFrom;
+    if (dateTo)         body.date_to     = dateTo;
+
+    try {
+        const res  = await fetch('/api/export/quarterly-audit', {
+            method:  'POST',
+            headers: {'Content-Type': 'application/json'},
+            body:    JSON.stringify(body),
+        });
+        const data = await res.json();
+
+        if (!data.success) {
+            log.textContent += `[!] Error: ${data.error || 'Unknown error'}\n`;
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-file-earmark-plus"></i> Generate Audit Reports';
+            return;
+        }
+
+        log.textContent += `[+] Audit period: ${data.audit_label}\n`;
+        log.textContent += `[+] Timestamp: ${data.timestamp}\n`;
+        if (data.date_range) log.textContent += `[+] Date range: ${data.date_range}\n`;
+        log.textContent += `[+] Findings collected: ${data.total_findings}\n\n`;
+        data.reports.forEach(r => {
+            log.textContent += `[✓] ${r.filename}  —  ${r.findings} finding(s)\n`;
+        });
+        log.textContent += `\n[✓] Done. ${data.message}\n`;
+
+        // Render latest reports — All-tools first (highlighted), then specialised
+        const latestEl = document.getElementById('latestReports');
+        latestEl.innerHTML = data.reports.map((r, i) => {
+            const isAll = r.filename.startsWith('Quarterly_Audit_ALL');
+            return `
+            <div class="report-row" style="${isAll ? 'border:2px solid var(--accent);background:rgba(124,58,237,.05);' : ''}">
+                <div style="flex:1;min-width:0;">
+                    <div style="font-weight:700;font-size:${isAll ? '14' : '13'}px;color:var(--text-main);">
+                        <i class="bi bi-file-earmark-excel" style="color:#22c55e;"></i>
+                        ${escHtml(r.filename)}
+                        ${isAll ? '<span style="background:var(--accent);color:#fff;font-size:10px;padding:2px 8px;border-radius:20px;margin-left:6px;font-weight:700;">ALL TOOLS</span>' : ''}
+                        <span class="badge-report" style="margin-left:6px;">${r.findings} findings</span>
+                        ${r.label ? `<span style="font-size:11px;color:var(--text-muted);margin-left:6px;">${escHtml(r.label)}</span>` : ''}
+                    </div>
+                </div>
+                <a href="${escHtml(r.download_url)}" class="dl-btn" download>
+                    <i class="bi bi-download"></i> Download
+                </a>
+            </div>`;
+        }).join('');
+        latest.style.display = '';
+
+        // Update report count
+        const countEl = document.getElementById('reportCount');
+        countEl.textContent = parseInt(countEl.textContent || '0') + data.reports.length;
+
+        // Reload archive
+        await loadArchive();
+
+    } catch(e) {
+        log.textContent += `[!] Request failed: ${e.message}\n`;
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-file-earmark-plus"></i> Generate Audit Reports';
+    }
+}
+
+async function loadArchive() {
+    try {
+        const res  = await fetch('/api/audit-reports');
+        const data = await res.json();
+        if (!data.success) return;
+        const el = document.getElementById('archiveList');
+        if (!data.reports.length) {
+            el.innerHTML = '<div id="archiveEmpty" style="color:var(--text-muted);font-size:13px;padding:16px 0;"><i class="bi bi-inbox"></i> No audit reports yet.</div>';
+            return;
+        }
+        el.innerHTML = data.reports.map(r => {
+            const isAll = r.filename.startsWith('Quarterly_Audit_ALL');
+            return `
+            <div class="report-row" style="${isAll ? 'border-left:4px solid var(--accent);' : ''}">
+                <div>
+                    <div style="font-weight:700;font-size:13px;color:var(--text-main);">
+                        <i class="bi bi-file-earmark-excel" style="color:#22c55e;"></i>
+                        ${escHtml(r.filename)}
+                        ${isAll ? '<span style="background:var(--accent);color:#fff;font-size:10px;padding:2px 7px;border-radius:20px;margin-left:5px;">ALL TOOLS</span>' : ''}
+                    </div>
+                    <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">
+                        ${escHtml(r.created)} &nbsp;·&nbsp; ${r.size_kb} KB
+                    </div>
+                </div>
+                <a href="${escHtml(r.download_url)}" class="dl-btn" download>
+                    <i class="bi bi-download"></i> Download
+                </a>
+            </div>`;
+        }).join('');
+        document.getElementById('reportCount').textContent = data.reports.length;
+    } catch(e) { /* ignore */ }
+}
+
+function setQuickRange(q) {
+    const year = new Date().getFullYear();
+    const ranges = {
+        q1: [`${year}-01-01`, `${year}-03-31`],
+        q2: [`${year}-04-01`, `${year}-06-30`],
+        q3: [`${year}-07-01`, `${year}-09-30`],
+        q4: [`${year}-10-01`, `${year}-12-31`],
+    };
+    if (q === 'clear') {
+        document.getElementById('dateFrom').value = '';
+        document.getElementById('dateTo').value   = '';
+        document.getElementById('auditLabel').value = '';
+        return;
+    }
+    const [from, to] = ranges[q];
+    document.getElementById('dateFrom').value   = from;
+    document.getElementById('dateTo').value     = to;
+    document.getElementById('auditLabel').value = `${q.toUpperCase()}_${year}`;
+}
+
+function escHtml(str) {
+    return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+</script>
+{% endblock %}

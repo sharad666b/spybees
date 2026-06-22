@@ -1,0 +1,424 @@
+{% extends "base.html" %}
+{% block title %}Sanity Check — Spybees{% endblock %}
+{% block topbar_icon %}patch-check-fill{% endblock %}
+{% block topbar_title %}Domain Sanity Check{% endblock %}
+
+{% block content %}
+<style>
+.sc-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 18px 22px;
+    margin-bottom: 14px;
+    transition: box-shadow .2s;
+}
+.sc-card:hover { box-shadow: 0 4px 18px rgba(124,58,237,.1); }
+
+.sc-status-ok      { color: #16a34a; }
+.sc-status-warning { color: #d97706; }
+.sc-status-failed  { color: #dc2626; }
+.sc-status-pending { color: #6b7280; }
+
+.sc-indicator {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 12px; font-weight: 700; padding: 3px 10px;
+    border-radius: 20px;
+}
+.sc-indicator.ok      { background: rgba(34,197,94,.12);  color: #16a34a; }
+.sc-indicator.warning { background: rgba(234,179,8,.12);  color: #d97706; }
+.sc-indicator.failed  { background: rgba(239,68,68,.12);  color: #dc2626; }
+.sc-indicator.pending { background: rgba(107,114,128,.1); color: #6b7280; }
+
+.sc-check-row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 0; border-bottom: 1px solid var(--border-color);
+    font-size: 13px;
+}
+.sc-check-row:last-child { border-bottom: none; }
+.sc-check-icon { width: 22px; text-align: center; font-size: 15px; flex-shrink: 0; }
+.sc-check-label { font-weight: 600; min-width: 160px; color: var(--text-main); }
+.sc-check-value { flex: 1; color: var(--text-muted); word-break: break-all; }
+.sc-check-badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 20px; white-space: nowrap; }
+.sc-check-badge.ok      { background: rgba(34,197,94,.15);  color: #16a34a; }
+.sc-check-badge.warn    { background: rgba(234,179,8,.15);  color: #d97706; }
+.sc-check-badge.fail    { background: rgba(239,68,68,.15);  color: #dc2626; }
+.sc-check-badge.neutral { background: rgba(107,114,128,.1); color: #6b7280; }
+
+.target-input {
+    background: var(--card-bg); border: 1px solid var(--border-color);
+    border-radius: 8px; padding: 9px 14px; font-size: 13px;
+    color: var(--text-main); outline: none; resize: vertical;
+    width: 100%; min-height: 100px; font-family: monospace;
+}
+.target-input:focus { border-color: var(--accent); }
+
+.run-btn {
+    background: linear-gradient(135deg, var(--accent) 0%, #5b21b6 100%);
+    color: #fff; border: none; padding: 9px 22px; border-radius: 8px;
+    font-size: 14px; font-weight: 700; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 8px;
+    transition: opacity .2s;
+}
+.run-btn:hover { opacity: .88; }
+.run-btn:disabled { opacity: .45; cursor: not-allowed; }
+
+.header-chip {
+    font-size: 11px; font-weight: 700; padding: 2px 7px;
+    border-radius: 5px; background: rgba(34,197,94,.1); color: #16a34a;
+    display: inline-block; margin: 2px 3px 2px 0;
+}
+.header-chip.missing {
+    background: rgba(239,68,68,.1); color: #dc2626;
+}
+
+#summaryRow {
+    display: none;
+    gap: 14px; flex-wrap: wrap; margin-bottom: 22px;
+}
+.sum-box {
+    background: var(--card-bg); border: 1px solid var(--border-color);
+    border-radius: 10px; padding: 14px 20px; text-align: center; min-width: 110px;
+}
+.sum-box .num { font-size: 1.9rem; font-weight: 800; }
+.sum-box .lbl { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+.num.ok      { color: #16a34a; }
+.num.warn    { color: #d97706; }
+.num.fail    { color: #dc2626; }
+</style>
+
+<div class="wb-page-header">
+    <h1><i class="bi bi-patch-check-fill"></i> Domain Sanity Check</h1>
+    <p>Validate DNS, HTTP/HTTPS reachability, SSL certificates, redirects, and security headers for any target.</p>
+</div>
+
+<!-- Input Panel -->
+<div class="wb-card mb-4">
+    <div class="wb-card-header">
+        <h5><i class="bi bi-input-cursor-text"></i> Targets</h5>
+        {% if targets %}
+        <button class="btn btn-sm btn-outline-secondary" onclick="loadFromReports()" style="font-size:12px;">
+            <i class="bi bi-cloud-download"></i> Load from Reports
+        </button>
+        {% endif %}
+    </div>
+    <div class="wb-card-body">
+        <!-- File upload drop zone -->
+        <div id="dropZone"
+             style="border:2px dashed var(--border-color);border-radius:10px;padding:18px 20px;
+                    margin-bottom:12px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+                    cursor:pointer;transition:border-color .2s,background .2s;"
+             onclick="document.getElementById('fileInput').click()"
+             ondragover="handleDragOver(event)"
+             ondragleave="handleDragLeave(event)"
+             ondrop="handleDrop(event)">
+            <i class="bi bi-upload" style="font-size:22px;color:var(--accent);flex-shrink:0;"></i>
+            <div style="flex:1;min-width:180px;">
+                <div style="font-size:13px;font-weight:700;color:var(--text-main);">
+                    Upload a target file <span style="font-weight:400;color:var(--text-muted);">(.txt, .csv — one target per line)</span>
+                </div>
+                <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">
+                    Click to browse or drag &amp; drop a file here
+                </div>
+            </div>
+            <span id="fileLabel" style="font-size:12px;color:#a78bfa;font-weight:600;"></span>
+            <input id="fileInput" type="file" accept=".txt,.csv,.list,.text" style="display:none;" onchange="handleFileSelect(this)">
+        </div>
+
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
+            <div style="flex:1;height:1px;background:var(--border-color);"></div>
+            <span style="font-size:11px;color:var(--text-muted);font-weight:600;">OR TYPE / PASTE BELOW</span>
+            <div style="flex:1;height:1px;background:var(--border-color);"></div>
+        </div>
+
+        <textarea id="targetInput" class="target-input"
+            placeholder="Enter targets — one per line&#10;example.com&#10;api.example.com&#10;192.168.1.1"></textarea>
+
+        <div style="margin-top:12px; display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+            <button id="runBtn" class="run-btn" onclick="runChecks()">
+                <i class="bi bi-play-fill"></i> Run Sanity Checks
+            </button>
+            <button class="btn btn-sm btn-outline-danger" onclick="clearAll()" style="font-size:12px;">
+                <i class="bi bi-trash3"></i> Clear
+            </button>
+            <span id="fileCount" style="font-size:12px;color:var(--accent);font-weight:600;display:none;"></span>
+            <span id="runStatus" style="font-size:12px; color:var(--text-muted);"></span>
+        </div>
+    </div>
+</div>
+
+<!-- Summary row -->
+<div id="summaryRow" style="display:none; gap:14px; flex-wrap:wrap; margin-bottom:22px;">
+    <div class="sum-box"><div class="num ok" id="sumOk">0</div><div class="lbl">✅ OK</div></div>
+    <div class="sum-box"><div class="num warn" id="sumWarn">0</div><div class="lbl">⚠️ Warning</div></div>
+    <div class="sum-box"><div class="num fail" id="sumFail">0</div><div class="lbl">❌ Failed</div></div>
+    <div class="sum-box"><div class="num" id="sumTotal" style="color:var(--accent);">0</div><div class="lbl">Total Checked</div></div>
+</div>
+
+<!-- Results -->
+<div id="resultsArea"></div>
+
+<!-- Report targets JS data -->
+{% if targets %}
+<script>
+const _reportTargets = {{ targets | tojson }};
+</script>
+{% else %}
+<script>const _reportTargets = [];</script>
+{% endif %}
+
+<script>
+function loadFromReports() {
+    document.getElementById('targetInput').value = _reportTargets.join('\n');
+}
+
+// ── File upload handlers ───────────────────────────────────────
+function handleFileSelect(input) {
+    const file = input.files[0];
+    if (file) loadFile(file);
+}
+
+function handleDragOver(e) {
+    e.preventDefault();
+    const dz = document.getElementById('dropZone');
+    dz.style.borderColor = 'var(--accent)';
+    dz.style.background  = 'rgba(124,58,237,.05)';
+}
+
+function handleDragLeave(e) {
+    const dz = document.getElementById('dropZone');
+    dz.style.borderColor = 'var(--border-color)';
+    dz.style.background  = '';
+}
+
+function handleDrop(e) {
+    e.preventDefault();
+    handleDragLeave(e);
+    const file = e.dataTransfer.files[0];
+    if (file) loadFile(file);
+}
+
+function loadFile(file) {
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        const text = e.target.result;
+        // Parse: strip blank lines, comments (#), extra whitespace
+        // Also handle CSV — take first column only
+        const lines = text.split(/\r?\n/)
+            .map(l => {
+                // CSV: take first comma-separated value
+                const col = l.split(',')[0].trim();
+                // Strip leading http(s):// scheme for display, keep full for scan
+                return col;
+            })
+            .filter(l => l && !l.startsWith('#'));
+
+        document.getElementById('targetInput').value = lines.join('\n');
+        document.getElementById('fileLabel').textContent = `📄 ${file.name}`;
+        const cnt = document.getElementById('fileCount');
+        cnt.textContent = `${lines.length} target${lines.length !== 1 ? 's' : ''} loaded from file`;
+        cnt.style.display = '';
+        showToast(`Loaded ${lines.length} target(s) from ${file.name}`, 'success');
+
+        // Reset file input so same file can be re-selected
+        document.getElementById('fileInput').value = '';
+    };
+    reader.onerror = () => showToast('Could not read file', 'error');
+    reader.readAsText(file);
+}
+
+function clearAll() {
+    document.getElementById('targetInput').value = '';
+    document.getElementById('resultsArea').innerHTML = '';
+    document.getElementById('summaryRow').style.display = 'none';
+    document.getElementById('runStatus').textContent = '';
+    document.getElementById('fileLabel').textContent = '';
+    document.getElementById('fileCount').style.display = 'none';
+    document.getElementById('fileInput').value = '';
+}
+
+async function runChecks() {
+    const raw = document.getElementById('targetInput').value.trim();
+    if (!raw) { showToast('Enter at least one target.', 'warning'); return; }
+    const targets = raw.split('\n').map(s => s.trim()).filter(Boolean);
+    if (!targets.length) { showToast('No valid targets found.', 'warning'); return; }
+
+    const btn = document.getElementById('runBtn');
+    const status = document.getElementById('runStatus');
+    btn.disabled = true;
+    btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Running…';
+    status.textContent = `Checking ${targets.length} target(s)…`;
+    document.getElementById('resultsArea').innerHTML =
+        `<div style="text-align:center;padding:40px;color:var(--text-muted);">
+            <div class="scan-spinner" style="margin:0 auto 12px; width:28px; height:28px;"></div>
+            <div style="font-size:13px;">Running checks — this may take up to 30 seconds…</div>
+         </div>`;
+
+    try {
+        const res  = await fetch('/api/sanity-check', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({targets}),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            showToast(data.error || 'Error running checks', 'error');
+            document.getElementById('resultsArea').innerHTML = '';
+            return;
+        }
+        renderResults(data.results || []);
+    } catch(e) {
+        showToast('Request failed: ' + e.message, 'error');
+        document.getElementById('resultsArea').innerHTML = '';
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-play-fill"></i> Run Sanity Checks';
+        status.textContent = '';
+    }
+}
+
+function renderResults(results) {
+    let ok = 0, warn = 0, fail = 0;
+    results.forEach(r => {
+        if (r.overall === 'ok')      ok++;
+        else if (r.overall === 'warning') warn++;
+        else                          fail++;
+    });
+
+    document.getElementById('sumOk').textContent    = ok;
+    document.getElementById('sumWarn').textContent   = warn;
+    document.getElementById('sumFail').textContent   = fail;
+    document.getElementById('sumTotal').textContent  = results.length;
+    document.getElementById('summaryRow').style.display = 'flex';
+
+    const area = document.getElementById('resultsArea');
+    if (!results.length) {
+        area.innerHTML = '<div style="color:var(--text-muted);text-align:center;padding:40px;">No results.</div>';
+        return;
+    }
+
+    area.innerHTML = results.map(r => renderCard(r)).join('');
+}
+
+function statusIndicator(overallOrBool, label) {
+    if (overallOrBool === true || overallOrBool === 'ok') {
+        return `<span class="sc-indicator ok"><i class="bi bi-check-circle-fill"></i> ${label || 'OK'}</span>`;
+    } else if (overallOrBool === 'warning') {
+        return `<span class="sc-indicator warning"><i class="bi bi-exclamation-triangle-fill"></i> ${label || 'Warning'}</span>`;
+    } else {
+        return `<span class="sc-indicator failed"><i class="bi bi-x-circle-fill"></i> ${label || 'Failed'}</span>`;
+    }
+}
+
+function badge(ok, trueLabel, falseLabel) {
+    if (ok === true)  return `<span class="sc-check-badge ok">${trueLabel}</span>`;
+    if (ok === false) return `<span class="sc-check-badge fail">${falseLabel}</span>`;
+    return `<span class="sc-check-badge neutral">N/A</span>`;
+}
+
+function renderCard(r) {
+    const overallClass = r.overall === 'ok' ? 'ok' : r.overall === 'warning' ? 'warning' : 'failed';
+    const overallIcon  = r.overall === 'ok' ? '✅' : r.overall === 'warning' ? '⚠️' : '❌';
+
+    const dnsRow = `
+    <div class="sc-check-row">
+        <div class="sc-check-icon sc-status-${r.dns.ok ? 'ok' : 'failed'}">
+            <i class="bi bi-${r.dns.ok ? 'check-circle-fill' : 'x-circle-fill'}"></i>
+        </div>
+        <div class="sc-check-label">DNS Resolution</div>
+        <div class="sc-check-value">${r.dns.ok ? r.dns.ip : (r.dns.error || 'Failed to resolve')}</div>
+        <div>${badge(r.dns.ok, 'Resolves', 'No DNS')}</div>
+    </div>`;
+
+    const httpRow = `
+    <div class="sc-check-row">
+        <div class="sc-check-icon sc-status-${r.http.ok ? 'ok' : 'failed'}">
+            <i class="bi bi-${r.http.ok ? 'check-circle-fill' : 'dash-circle'}"></i>
+        </div>
+        <div class="sc-check-label">HTTP</div>
+        <div class="sc-check-value">${r.http.ok ? 'HTTP ' + r.http.status : (r.http.error || 'Unreachable')}</div>
+        <div>${badge(r.http.ok, 'HTTP ' + r.http.status, r.http.status ? 'HTTP ' + r.http.status : 'Unreachable')}</div>
+    </div>`;
+
+    const httpsRow = `
+    <div class="sc-check-row">
+        <div class="sc-check-icon sc-status-${r.https.ok ? 'ok' : 'failed'}">
+            <i class="bi bi-${r.https.ok ? 'check-circle-fill' : 'x-circle-fill'}"></i>
+        </div>
+        <div class="sc-check-label">HTTPS</div>
+        <div class="sc-check-value">${r.https.ok ? 'HTTPS ' + r.https.status : (r.https.error || 'Unreachable')}</div>
+        <div>${badge(r.https.ok, 'HTTPS ' + r.https.status, 'No HTTPS')}</div>
+    </div>`;
+
+    const sslVal  = r.ssl.valid ? `Valid — expires ${r.ssl.expiry || 'N/A'} | Issuer: ${r.ssl.issuer || 'N/A'}` : (r.ssl.error || 'Invalid/Expired');
+    const sslRow = `
+    <div class="sc-check-row">
+        <div class="sc-check-icon sc-status-${r.ssl.ok ? 'ok' : 'failed'}">
+            <i class="bi bi-${r.ssl.ok ? 'shield-lock-fill' : 'shield-exclamation'}"></i>
+        </div>
+        <div class="sc-check-label">SSL Certificate</div>
+        <div class="sc-check-value">${escHtml(sslVal)}</div>
+        <div>${badge(r.ssl.ok, 'Valid', 'Invalid')}</div>
+    </div>`;
+
+    let redirectVal = 'No redirects detected';
+    let redirectOk  = true;
+    if (r.redirects && r.redirects.chain && r.redirects.chain.length) {
+        redirectVal = r.redirects.chain.map(c => `${escHtml(c.from)} → ${escHtml(c.to)}`).join('<br>');
+        redirectOk  = null; // neutral
+    }
+    const redirectRow = `
+    <div class="sc-check-row">
+        <div class="sc-check-icon sc-status-ok">
+            <i class="bi bi-arrow-left-right"></i>
+        </div>
+        <div class="sc-check-label">Redirects</div>
+        <div class="sc-check-value">${redirectVal}</div>
+        <div>${redirectOk === true ? '<span class="sc-check-badge ok">None</span>' : '<span class="sc-check-badge warn">Redirect</span>'}</div>
+    </div>`;
+
+    let headersHtml = '';
+    if (r.headers && r.headers.present) {
+        const present = Object.keys(r.headers.present);
+        const missing = r.headers.missing || [];
+        const chips = present.map(h => `<span class="header-chip">${escHtml(h)}</span>`).join('')
+                    + missing.map(h => `<span class="header-chip missing">${escHtml(h)}</span>`).join('');
+        headersHtml = `<div style="margin-top:4px;">${chips}</div>`;
+    }
+    const headersRow = `
+    <div class="sc-check-row" style="flex-wrap:wrap;">
+        <div class="sc-check-icon sc-status-${r.headers && r.headers.ok ? 'ok' : 'warning'}">
+            <i class="bi bi-shield-check"></i>
+        </div>
+        <div class="sc-check-label">Security Headers</div>
+        <div class="sc-check-value" style="flex:auto;">
+            ${r.headers && r.headers.missing && r.headers.missing.length ? r.headers.missing.length + ' missing' : 'All present'}
+            ${headersHtml}
+        </div>
+        <div>${r.headers && r.headers.ok ? '<span class="sc-check-badge ok">All Present</span>' : '<span class="sc-check-badge warn">Missing Headers</span>'}</div>
+    </div>`;
+
+    return `
+    <div class="sc-card">
+        <div style="display:flex; align-items:center; gap:12px; margin-bottom:14px; flex-wrap:wrap;">
+            <div style="font-size:20px;">${overallIcon}</div>
+            <div style="flex:1;">
+                <div style="font-size:15px; font-weight:800; color:var(--text-main);">${escHtml(r.target)}</div>
+            </div>
+            ${statusIndicator(r.overall)}
+        </div>
+        ${dnsRow}
+        ${httpRow}
+        ${httpsRow}
+        ${sslRow}
+        ${redirectRow}
+        ${headersRow}
+    </div>`;
+}
+
+function escHtml(str) {
+    return String(str || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+</script>
+{% endblock %}
