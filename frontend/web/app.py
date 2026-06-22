@@ -3211,7 +3211,7 @@ def api_export_tool_csv(tool_name):
 def api_export_tool_csv_by_targets(tool_name):
     """Export CSV for one tool filtered by an explicit target list + custom filename.
 
-    Body JSON: { "targets": [...], "filename": "example-target-om.txt" }
+    Body JSON: { "targets": [...], "filename": "targets.txt" }
     Returns CSV named {tool_name}_{stem}.csv
     """
     data = request.json or {}
