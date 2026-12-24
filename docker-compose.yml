@@ -1,33 +1,34 @@
 version: "3.9"
 
 # ============================================================================
-# HexaVault — Full Stack Docker Compose
+# Spybees (HexaVault) — Docker Compose
+# ============================================================================
 #
-# Quick Start (WebBox UI only — recommended for most users):
-#   docker compose --profile webbox up --build
+# Quick Start (recommended — works on Mac + Linux):
+#   cp .env.example .env     # edit if needed
+#   docker compose up --build -d
 #   Open: http://localhost:5000
 #
-# Full Enterprise Stack (API + Worker + DB + Queue + Storage + OpenVAS):
-#   docker compose --profile full up --build
-#   Open: http://localhost:8080
+# With OpenVAS vulnerability scanner (needs 8 GB RAM extra):
+#   docker compose --profile openvas up --build -d
 #
-# Everything at once:
-#   docker compose --profile webbox --profile full up --build
+# Full enterprise stack (OpenVAS + API + DB + Worker + Storage):
+#   docker compose --profile full up --build -d
+#
+# Pull AI models after first start (one-time, ~5 GB):
+#   docker compose exec ollama ollama pull llama3
+#   docker compose exec ollama ollama pull hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q4_K_M-GGUF
 # ============================================================================
 
 services:
 
-  # ──────────────────────────────────────────────────────────────────────────
-  # WEBBOX — Main Flask security audit dashboard (port 5000)
-  # Primary user interface: scan targets, view findings, download reports
-  # ──────────────────────────────────────────────────────────────────────────
+  # ── WebBox: main Flask security dashboard ─────────────────────────────────
   webbox:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    image: hexavault-webbox:latest
-    container_name: hexavault-webbox
-    profiles: ["webbox", "all"]
+    image: spybees-webbox:latest
+    container_name: spybees-webbox
     restart: unless-stopped
     ports:
       - "${WEBBOX_PORT:-5000}:5000"
@@ -36,22 +37,27 @@ services:
       - FLASK_DEBUG=${FLASK_DEBUG:-0}
       - FLASK_SECRET_KEY=${FLASK_SECRET_KEY:-change-me-in-production}
       - PATH=/root/go/bin:/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
-      # OpenVAS — disabled by default in Docker (uses TCP instead of Unix socket)
-      # Set OPENVAS_HOST=openvas and start 'openvas' service to enable
+      # OpenVAS — TCP mode in Docker (entrypoint creates Unix socket via socat)
       - OPENVAS_HOST=${OPENVAS_HOST:-}
-      - OPENVAS_PORT=${OPENVAS_PORT:-9392}
+      - OPENVAS_GVM_PORT=${OPENVAS_GVM_PORT:-9390}
       - OPENVAS_USER=${OPENVAS_USER:-admin}
-      - OPENVAS_PASS=${OPENVAS_PASS:-admin}
+      - OPENVAS_PASS=${OPENVAS_PASS:-admin123}
       - OPENVAS_SOCK=${OPENVAS_SOCK:-}
-      # Optional API keys for enhanced scanning
+      # AI / LLM — points to ollama service
+      - OLLAMA_URL=http://ollama:11434
+      - BUGHUNTER_LLM_URL=${BUGHUNTER_LLM_URL:-http://ollama:11434}
+      - BUGHUNTER_LLM_MODEL=${BUGHUNTER_LLM_MODEL:-hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q4_K_M-GGUF}
+      # Docker socket — allows webbox to exec into tools container
+      - DOCKER_HOST=unix:///var/run/docker.sock
+      - TOOLS_CONTAINER=spybees-tools
+      # Optional API keys
       - SHODAN_API_KEY=${SHODAN_API_KEY:-}
       - CENSYS_API_ID=${CENSYS_API_ID:-}
       - CENSYS_API_SECRET=${CENSYS_API_SECRET:-}
       - VIRUSTOTAL_API_KEY=${VIRUSTOTAL_API_KEY:-}
-      # Webhook notifications
       - SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL:-}
       - DISCORD_WEBHOOK_URL=${DISCORD_WEBHOOK_URL:-}
-      # Scan configuration
+      # Scan settings
       - SCAN_TIMEOUT=${SCAN_TIMEOUT:-1800}
       - SCAN_THREADS=${SCAN_THREADS:-10}
       - RATE_LIMIT=${RATE_LIMIT:-10}
@@ -59,21 +65,24 @@ services:
       - webbox-reports:/app/reports
       - webbox-scan-logs:/app/scan_logs
       - webbox-uploads:/app/uploads
+      - /var/run/docker.sock:/var/run/docker.sock
     networks:
-      - hexavault-dmz
-      - hexavault-scanners
-    # NET_RAW required for nmap OS detection and naabu port scanning
+      - spybees-dmz
+      - spybees-scanners
     cap_add:
       - NET_RAW
       - NET_ADMIN
     security_opt:
       - no-new-privileges:false
+    depends_on:
+      - tools
+      - ollama
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:5000/"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 45s
+      start_period: 60s
     deploy:
       resources:
         limits:
@@ -82,22 +91,135 @@ services:
         reservations:
           memory: 512M
 
-  # ──────────────────────────────────────────────────────────────────────────
-  # GATEWAY — Nginx reverse proxy (full stack only)
-  # Routes: /api/* → api service, / → webbox dashboard (port 8080)
-  # ──────────────────────────────────────────────────────────────────────────
-  gateway:
-    image: nginx:1.25-alpine
-    container_name: hexavault-gateway
-    profiles: ["full", "all"]
+  # ── Tools: Kali Linux container with 33+ security tools ───────────────────
+  tools:
+    build:
+      context: ./frontend
+      dockerfile: docker/Dockerfile.tools
+    image: spybees-tools:latest
+    container_name: spybees-tools
+    hostname: spybees-tools
+    restart: unless-stopped
+    networks:
+      - spybees-scanners
+    volumes:
+      - tools-scans:/scans
+      - webbox-reports:/scans/results
+    environment:
+      - TERM=xterm-256color
+    tty: true
+    stdin_open: true
+    cap_add:
+      - NET_RAW
+      - NET_ADMIN
+    security_opt:
+      - no-new-privileges:false
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 2G
+
+  # ── Ollama: local LLM server (powers AI Copilot + BugHunter) ──────────────
+  ollama:
+    image: ollama/ollama:latest
+    container_name: spybees-ollama
     restart: unless-stopped
     ports:
-      - "${GATEWAY_PORT:-8080}:80"
+      - "${OLLAMA_PORT:-11434}:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    networks:
+      - spybees-dmz
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:11434/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "4"
+          memory: 8G
+        reservations:
+          memory: 1G
+
+  # ── AI Copilot: FastAPI + React chatbot ────────────────────────────────────
+  ai-copilot:
+    build:
+      context: ./ai_copilot
+      dockerfile: Dockerfile
+    image: spybees-ai-copilot:latest
+    container_name: spybees-ai-copilot
+    restart: unless-stopped
+    ports:
+      - "${AI_COPILOT_PORT:-8081}:8080"
+    environment:
+      - OLLAMA_URL=http://ollama:11434
+      - OLLAMA_MODEL=${OLLAMA_CHAT_MODEL:-llama3}
+    networks:
+      - spybees-dmz
+    depends_on:
+      - ollama
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/api/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 45s
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512M
+
+  # ── OpenVAS: Greenbone vulnerability scanner (optional, needs 8 GB RAM) ────
+  openvas:
+    image: immauss/openvas:latest
+    container_name: spybees-openvas
+    profiles: ["openvas", "full"]
+    restart: unless-stopped
+    environment:
+      - USERNAME=${OPENVAS_USER:-admin}
+      - PASSWORD=${OPENVAS_PASS:-admin123}
+      - SKIPSYNC=${OPENVAS_SKIPSYNC:-false}
+      - GSAD_ADDRESS=0.0.0.0
+      - GSAD_PORT=9392
+    ports:
+      - "${OPENVAS_GVM_PORT:-9390}:9390"
+      - "${OPENVAS_WEB_PORT:-8080}:9392"
+    volumes:
+      - openvas-data:/data
+    networks:
+      - spybees-scanners
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9392/ || exit 1"]
+      interval: 60s
+      timeout: 30s
+      retries: 5
+      start_period: 300s
+    deploy:
+      resources:
+        limits:
+          cpus: "4"
+          memory: 8G
+        reservations:
+          memory: 4G
+
+  # ── Enterprise: Nginx reverse proxy ────────────────────────────────────────
+  gateway:
+    image: nginx:1.25-alpine
+    container_name: spybees-gateway
+    profiles: ["full"]
+    restart: unless-stopped
+    ports:
+      - "${GATEWAY_PORT:-8082}:80"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./nginx/conf.d:/etc/nginx/conf.d:ro
     networks:
-      - hexavault-dmz
+      - spybees-dmz
     depends_on:
       api:
         condition: service_healthy
@@ -107,19 +229,17 @@ services:
           cpus: "0.5"
           memory: 256M
 
-  # ──────────────────────────────────────────────────────────────────────────
-  # API — FastAPI REST backend (full stack only)
-  # ──────────────────────────────────────────────────────────────────────────
+  # ── Enterprise: FastAPI REST backend ───────────────────────────────────────
   api:
     build:
       context: ./api
       dockerfile: Dockerfile
-    image: hexavault-api:latest
-    container_name: hexavault-api
-    profiles: ["full", "all"]
+    image: spybees-api:latest
+    container_name: spybees-api
+    profiles: ["full"]
     restart: unless-stopped
     environment:
-      - HEXAVAULT_ENV=${HEXAVAULT_ENV:-development}
+      - HEXAVAULT_ENV=${HEXAVAULT_ENV:-production}
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       - REDIS_URL=redis://redis:6379/0
       - MINIO_ENDPOINT=minio:9000
@@ -129,10 +249,9 @@ services:
       - CREDENTIAL_ENC_KEY=${CREDENTIAL_ENC_KEY}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
       - WORKERS=${API_WORKERS:-2}
-      - WORKER_HEALTH_URL=http://worker:8001/health
     networks:
-      - hexavault-dmz
-      - hexavault-internal
+      - spybees-dmz
+      - spybees-internal
     depends_on:
       postgres:
         condition: service_healthy
@@ -150,19 +269,17 @@ services:
           cpus: "1"
           memory: 512M
 
-  # ──────────────────────────────────────────────────────────────────────────
-  # WORKER — Background scan job processor (full stack only)
-  # ──────────────────────────────────────────────────────────────────────────
+  # ── Enterprise: Background scan worker ─────────────────────────────────────
   worker:
     build:
       context: ./worker
       dockerfile: Dockerfile
-    image: hexavault-worker:latest
-    container_name: hexavault-worker
-    profiles: ["full", "all"]
+    image: spybees-worker:latest
+    container_name: spybees-worker
+    profiles: ["full"]
     restart: unless-stopped
     environment:
-      - HEXAVAULT_ENV=${HEXAVAULT_ENV:-development}
+      - HEXAVAULT_ENV=${HEXAVAULT_ENV:-production}
       - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       - REDIS_URL=redis://redis:6379/0
       - MINIO_ENDPOINT=minio:9000
@@ -176,50 +293,46 @@ services:
       - OPENVAS_HOST=openvas
       - OPENVAS_PORT=9392
       - OPENVAS_USER=${OPENVAS_USER:-admin}
-      - OPENVAS_PASSWORD=${OPENVAS_PASSWORD:-admin}
+      - OPENVAS_PASSWORD=${OPENVAS_PASS:-admin123}
     networks:
-      - hexavault-internal
-      - hexavault-scanners
+      - spybees-internal
+      - spybees-scanners
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
-      openvas:
-        condition: service_started
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:8001/health"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 30s
+    cap_add:
+      - NET_RAW
     deploy:
       resources:
         limits:
           cpus: "2"
           memory: 2G
-    cap_add:
-      - NET_RAW
 
-  # ──────────────────────────────────────────────────────────────────────────
-  # POSTGRES — Persistent database (full stack only)
-  # ──────────────────────────────────────────────────────────────────────────
+  # ── Enterprise: PostgreSQL ──────────────────────────────────────────────────
   postgres:
     image: postgres:16-alpine
-    container_name: hexavault-postgres
-    profiles: ["full", "all"]
+    container_name: spybees-postgres
+    profiles: ["full"]
     restart: unless-stopped
     environment:
-      - POSTGRES_USER=${POSTGRES_USER}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
-      - POSTGRES_DB=${POSTGRES_DB}
+      - POSTGRES_USER=${POSTGRES_USER:-spybees}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-changeme}
+      - POSTGRES_DB=${POSTGRES_DB:-spybees}
       - PGDATA=/var/lib/postgresql/data/pgdata
     volumes:
-      - hexavault-postgres-data:/var/lib/postgresql/data
+      - postgres-data:/var/lib/postgresql/data
     networks:
-      - hexavault-internal
+      - spybees-internal
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-spybees} -d ${POSTGRES_DB:-spybees}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -230,13 +343,11 @@ services:
           cpus: "2"
           memory: 2G
 
-  # ──────────────────────────────────────────────────────────────────────────
-  # REDIS — Job queue and caching (full stack only)
-  # ──────────────────────────────────────────────────────────────────────────
+  # ── Enterprise: Redis ───────────────────────────────────────────────────────
   redis:
     image: redis:7-alpine
-    container_name: hexavault-redis
-    profiles: ["full", "all"]
+    container_name: spybees-redis
+    profiles: ["full"]
     restart: unless-stopped
     command: >
       redis-server
@@ -245,9 +356,9 @@ services:
       --appendonly yes
       --appendfsync everysec
     volumes:
-      - hexavault-redis-data:/data
+      - redis-data:/data
     networks:
-      - hexavault-internal
+      - spybees-internal
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -260,22 +371,20 @@ services:
           cpus: "0.5"
           memory: 512M
 
-  # ──────────────────────────────────────────────────────────────────────────
-  # MINIO — S3-compatible object storage for reports (full stack only)
-  # ──────────────────────────────────────────────────────────────────────────
+  # ── Enterprise: MinIO object storage ───────────────────────────────────────
   minio:
     image: minio/minio:latest
-    container_name: hexavault-minio
-    profiles: ["full", "all"]
+    container_name: spybees-minio
+    profiles: ["full"]
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
-      - MINIO_ROOT_USER=${MINIO_ACCESS_KEY}
-      - MINIO_ROOT_PASSWORD=${MINIO_SECRET_KEY}
+      - MINIO_ROOT_USER=${MINIO_ACCESS_KEY:-spybees_minio}
+      - MINIO_ROOT_PASSWORD=${MINIO_SECRET_KEY:-changeme_minio}
     volumes:
-      - hexavault-minio-data:/data
+      - minio-data:/data
     networks:
-      - hexavault-internal
+      - spybees-internal
     healthcheck:
       test: ["CMD", "mc", "ready", "local"]
       interval: 30s
@@ -288,73 +397,35 @@ services:
           cpus: "1"
           memory: 1G
 
-  # ──────────────────────────────────────────────────────────────────────────
-  # OPENVAS — Greenbone Vulnerability Scanner
-  # NOTE: Requires 8+ GB RAM. Takes 3-5 min to initialize (NVT sync).
-  # WebBox connects via TCP when OPENVAS_HOST=openvas is set.
-  # ──────────────────────────────────────────────────────────────────────────
-  openvas:
-    image: immauss/openvas:latest
-    container_name: hexavault-openvas
-    profiles: ["full", "all"]
-    restart: unless-stopped
-    environment:
-      - USERNAME=${OPENVAS_USER:-admin}
-      - PASSWORD=${OPENVAS_PASSWORD:-admin}
-      - SKIPSYNC=${OPENVAS_SKIPSYNC:-false}
-      - GSAD_ADDRESS=0.0.0.0
-      - GSAD_PORT=9392
-    volumes:
-      - hexavault-openvas-data:/data
-    networks:
-      - hexavault-scanners
-    healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:9392/ || exit 1"]
-      interval: 60s
-      timeout: 30s
-      retries: 5
-      start_period: 300s
-    deploy:
-      resources:
-        limits:
-          cpus: "4"
-          memory: 8G
-        reservations:
-          memory: 4G
-
 # ── Networks ──────────────────────────────────────────────────────────────────
 networks:
-  hexavault-dmz:
-    name: hexavault-dmz
+  spybees-dmz:
+    name: spybees-dmz
     driver: bridge
-
-  hexavault-internal:
-    name: hexavault-internal
+  spybees-internal:
+    name: spybees-internal
     driver: bridge
-
-  hexavault-scanners:
-    name: hexavault-scanners
+  spybees-scanners:
+    name: spybees-scanners
     driver: bridge
 
 # ── Volumes ───────────────────────────────────────────────────────────────────
 volumes:
   webbox-reports:
-    name: hexavault-webbox-reports
-
+    name: spybees-webbox-reports
   webbox-scan-logs:
-    name: hexavault-webbox-scan-logs
-
+    name: spybees-webbox-scan-logs
   webbox-uploads:
-    name: hexavault-webbox-uploads
-
-  hexavault-postgres-data:
-    name: hexavault-postgres-data
-
-  hexavault-redis-data:
-    name: hexavault-redis-data
-
-  hexavault-minio-data:
-    name: hexavault-minio-data
-
-  hexavault-openvas-data:
-    name: hexavault-openvas-data
+    name: spybees-webbox-uploads
+  tools-scans:
+    name: spybees-tools-scans
+  ollama-data:
+    name: spybees-ollama-data
+  openvas-data:
+    name: spybees-openvas-data
+  postgres-data:
+    name: spybees-postgres-data
+  redis-data:
+    name: spybees-redis-data
+  minio-data:
+    name: spybees-minio-data

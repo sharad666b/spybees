@@ -1,14 +1,26 @@
 {% extends "base.html" %}
 
-{% block title %}Reports - Spybees{% endblock %}
+{% block title %}Reports - SpyBees{% endblock %}
 
 {% block content %}
 <h1 class="mb-4"><i class="bi bi-file-text"></i> Scan Reports</h1>
 
 {% if reports %}
-<div class="row">
+<div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+    <input id="reportsSearchInput" type="text" placeholder="🔍 Search target / IP / domain…"
+           class="form-control" style="max-width:280px;">
+    <select id="reportsSortSelect" class="form-select" style="max-width:220px;">
+        <option value="target-asc">Target (A → Z)</option>
+        <option value="target-desc">Target (Z → A)</option>
+        <option value="date-desc" selected>Date (Newest first)</option>
+        <option value="date-asc">Date (Oldest first)</option>
+    </select>
+</div>
+<div class="row" id="reportsGrid">
     {% for report in reports %}
-    <div class="col-md-6 col-lg-4 mb-4">
+    <div class="col-md-6 col-lg-4 mb-4 reports-card-col"
+         data-target="{{ (report.target or report.name)|lower }}"
+         data-timestamp="{{ report.timestamp }}">
         <div class="card h-100">
             <div class="card-body">
                 <h5 class="card-title">
@@ -50,6 +62,36 @@
     </div>
     {% endfor %}
 </div>
+<script src="{{ url_for('static', filename='js/search-sort.js') }}"></script>
+<script>
+if (window.wbInitCardSearch) wbInitCardSearch('.reports-card-col', 'reportsSearchInput', { pageSize: 10 });
+
+(function () {
+    var grid = document.getElementById('reportsGrid');
+    var select = document.getElementById('reportsSortSelect');
+    if (!grid || !select) return;
+
+    function applySort() {
+        var mode = select.value;
+        var cols = Array.prototype.slice.call(grid.querySelectorAll('.reports-card-col'));
+        cols.sort(function (a, b) {
+            if (mode === 'target-asc' || mode === 'target-desc') {
+                var cmp = a.dataset.target.localeCompare(b.dataset.target, undefined, { numeric: true, sensitivity: 'base' });
+                return mode === 'target-asc' ? cmp : -cmp;
+            }
+            var at = a.dataset.timestamp || '';
+            var bt = b.dataset.timestamp || '';
+            var cmp2 = at.localeCompare(bt);
+            return mode === 'date-asc' ? cmp2 : -cmp2;
+        });
+        cols.forEach(function (c) { grid.appendChild(c); });
+        if (window.wbRefreshPagination) wbRefreshPagination('.reports-card-col');
+    }
+
+    select.addEventListener('change', applySort);
+    applySort();
+})();
+</script>
 {% else %}
 <div class="card">
     <div class="card-body text-center py-5">

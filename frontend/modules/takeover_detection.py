@@ -28,6 +28,12 @@ PROVIDER_MAP: List[Tuple[str, str, str]] = [
     (r'\.s3\.amazonaws\.com\.?$',                           'amazon_s3',  'AWS S3'),
     (r'\.s3-website[.-][a-z0-9-]+\.amazonaws\.com\.?$',    'amazon_s3',  'AWS S3'),
     (r'\.s3\.[a-z0-9-]+\.amazonaws\.com\.?$',              'amazon_s3',  'AWS S3'),
+    # AWS Elastic Beanstalk — environment name prefixes are globally unique
+    # per region and become claimable by anyone once the environment is
+    # deleted. No HTTP fingerprint exists for this (a deleted environment
+    # stops resolving in DNS entirely — nothing to fetch), so detection
+    # relies solely on the existing dangling-CNAME check in _full_check().
+    (r'\.elasticbeanstalk\.com\.?$',                 'elastic_beanstalk', 'AWS Elastic Beanstalk'),
     # GitHub Pages
     (r'\.github\.io\.?$',                                   'github',     'GitHub Pages'),
     (r'\.github\.com\.?$',                                  'github',     'GitHub Pages'),
@@ -160,6 +166,7 @@ def run(target: str, engine: ScannerEngine, logger: WebBoxLogger, config: Dict) 
     logger.info(f'[takeover] Checking subdomain takeovers for {domain}')
 
     subs = _quick_enum(domain, logger)
+    subs |= _load_external_subdomains(config, domain, logger)
     subs.add(domain)
     logger.info(f'[takeover] Testing {len(subs)} subdomain(s)')
 
@@ -170,6 +177,42 @@ def run(target: str, engine: ScannerEngine, logger: WebBoxLogger, config: Dict) 
 
     logger.info(f'[takeover] Complete — {len(findings)} finding(s)')
     return findings
+
+
+def _load_external_subdomains(config: Dict, domain: str, logger: WebBoxLogger) -> Set[str]:
+    """
+    Optionally load a pre-built subdomain list (one hostname per line) and
+    merge it with live discovery. This exists because passive discovery
+    (crt.sh + subfinder) can badly undercount subdomains for domains that
+    use wildcard certificates — verified subdomains known to exist from
+    other tooling should still get tested here.
+
+    Additive only: if config['subdomain_list_path'] isn't set, or the file
+    can't be read, this changes nothing about existing behavior.
+    """
+    path = (config or {}).get('subdomain_list_path')
+    if not path or not os.path.isfile(path):
+        return set()
+
+    loaded: Set[str] = set()
+    try:
+        with open(path) as f:
+            for line in f:
+                sub = line.strip().lower().rstrip('.')
+                if not sub or sub.startswith('#'):
+                    continue
+                # Only keep entries that actually belong to the domain being
+                # scanned, so a shared multi-brand list can't cause this run
+                # to test subdomains of an unrelated domain.
+                if sub == domain or sub.endswith('.' + domain):
+                    loaded.add(sub)
+    except Exception as e:
+        logger.info(f'[takeover] Could not read subdomain_list_path: {e}')
+        return set()
+
+    if loaded:
+        logger.info(f'[takeover] Loaded {len(loaded)} subdomain(s) from external list')
+    return loaded
 
 
 # ── Full validation pipeline per subdomain ────────────────────────────────────
@@ -223,9 +266,19 @@ def _full_check(sub: str, logger: WebBoxLogger) -> List[Dict]:
     # Safe        → not emitted (no finding added)
 
     if not cname_resolves:
-        # Dangling CNAME — definitive takeover risk
+        # Dangling CNAME — target no longer resolves.
+        #
+        # Severity depends on whether the provider's resource name is
+        # actually user-chosen/claimable by a third party. Most providers
+        # here are (S3 bucket names, EB environment names, GitHub Pages
+        # repos, etc.) — critical. CloudFront distribution IDs are
+        # auto-generated per-distribution and not requestable by name, so a
+        # dangling CloudFront CNAME is much more likely to just be an
+        # orphaned/broken link than an exploitable takeover — downgraded
+        # accordingly so it doesn't crowd out real critical findings.
+        NOT_NAME_CLAIMABLE = {'cloudfront'}
+        severity = 'medium' if service_key in NOT_NAME_CLAIMABLE else 'critical'
         proof = f'CNAME {sub} → {cname} | Target does NOT resolve'
-        severity = 'critical'
         finding_type = 'dangling_cname'
         validation_status = 'Vulnerable'
         logger.finding(severity,

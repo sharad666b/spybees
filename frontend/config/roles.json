@@ -1,0 +1,96 @@
+[
+  {
+    "id": "admin",
+    "name": "Administrator",
+    "is_admin": true,
+    "permissions": {},
+    "profile_access": [
+      "all"
+    ]
+  },
+  {
+    "id": "role_a45985110d3a",
+    "name": "Security analyst",
+    "is_admin": false,
+    "permissions": {
+      "dashboard": {
+        "read": true,
+        "write": true,
+        "execute": true
+      },
+      "new_scan": {
+        "read": true,
+        "write": true,
+        "execute": true
+      },
+      "reports": {
+        "read": true,
+        "write": true,
+        "execute": true
+      },
+      "visualizations": {
+        "read": true,
+        "write": true,
+        "execute": true
+      },
+      "app_logs": {
+        "read": true,
+        "write": true,
+        "execute": true
+      },
+      "findings": {
+        "read": true,
+        "write": true,
+        "execute": true
+      },
+      "assets": {
+        "read": true,
+        "write": true,
+        "execute": true
+      },
+      "sanity_check": {
+        "read": true,
+        "write": true,
+        "execute": true
+      },
+      "takeover": {
+        "read": true,
+        "write": true,
+        "execute": true
+      },
+      "dangling_dns": {
+        "read": true,
+        "write": true,
+        "execute": true
+      },
+      "ai": {
+        "read": true,
+        "write": true,
+        "execute": true
+      },
+      "profiles": {
+        "read": true,
+        "write": true,
+        "execute": true
+      },
+      "quarterly_audit": {
+        "read": true,
+        "write": true,
+        "execute": true
+      },
+      "tool_export": {
+        "read": true,
+        "write": true,
+        "execute": true
+      },
+      "settings": {
+        "read": true,
+        "write": true,
+        "execute": true
+      }
+    },
+    "profile_access": [
+      "all"
+    ]
+  }
+]

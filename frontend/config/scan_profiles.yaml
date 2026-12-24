@@ -221,3 +221,20 @@ custom:
     depth: 2
     aggressive: false
     wordlist: common
+
+# Dangling-DNS / subdomain-takeover monitor — detection only, read-only DNS +
+# passive HTTP, dual-resolver verified. Intended to be run on a recurring
+# schedule (via the existing Schedules feature) so the dashboard can surface
+# newly-appeared dangling records over time. Runs subdomain_discovery first
+# so dangling_dns_monitor reuses that run's subdomain list instead of
+# re-enumerating.
+dangling_dns:
+  description: "Dangling DNS / subdomain takeover monitor — detection only, no resource claiming"
+  timeout: 1800  # 30 minutes
+  modules:
+    - subdomain_discovery
+    - dangling_dns_monitor
+  options:
+    threads: 10
+    depth: 1
+    aggressive: false

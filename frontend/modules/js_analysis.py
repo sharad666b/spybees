@@ -234,17 +234,6 @@ API_ENDPOINT_PATTERNS = [
 _SEV_ORDER = ['info', 'low', 'medium', 'high', 'critical']
 
 
-def _mask_value(val: str, secret_type: str) -> str:
-    """Partially mask a sensitive value for safe inclusion in reports."""
-    if not val:
-        return val
-    # Keep first 4 and last 4 chars, mask the middle
-    if len(val) <= 10:
-        return val[:2] + '*' * (len(val) - 2)
-    keep = max(4, len(val) // 6)
-    return val[:keep] + '*' * (len(val) - keep * 2) + val[-keep:]
-
-
 def run(target: str, engine: ScannerEngine, logger: WebBoxLogger, config: Dict) -> List[Dict]:
     """Discover and analyse JavaScript files for sensitive disclosures."""
     findings: List[Dict] = []
@@ -355,10 +344,9 @@ def _analyse_js_file(js_url: str, base_url: str, logger: WebBoxLogger) -> List[D
             if verified is False:
                 effective_severity = 'info'
 
-            masked = _mask_value(match_str, secret_name)
             desc   = (f'JS file: {js_url} | '
                       f'Pattern: {secret_name} | '
-                      f'Evidence (masked): {masked} | '
+                      f'Evidence: {match_str} | '
                       f'Validation: {v_note}')
 
             logger.finding(effective_severity,
@@ -370,8 +358,8 @@ def _analyse_js_file(js_url: str, base_url: str, logger: WebBoxLogger) -> List[D
                 'target':             js_url,
                 'secret_type':        secret_name,
                 'finding_type':       finding_type,
-                'match':              match_str[:80],
-                'matched_value':      masked,
+                'match':              match_str[:500],
+                'matched_value':      match_str,
                 'severity':           effective_severity,
                 'verified':           verified,
                 'verification_note':  v_note,

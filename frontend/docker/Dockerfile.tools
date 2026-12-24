@@ -7,6 +7,10 @@ ENV GO111MODULE=on
 ENV GOPATH=/root/go
 ENV PATH=$PATH:/root/go/bin
 
+# Official http.kali.org/kali.download are unreachable from this network
+# (connections get reset/503'd) - use an independent Kali mirror instead.
+RUN sed -i 's|http://http.kali.org/kali|http://mirror.freedif.org/kali|' /etc/apt/sources.list.d/kali.sources
+
 # Update and install base dependencies
 RUN apt-get update && apt-get install -y \
     golang \
@@ -30,35 +34,55 @@ RUN apt-get update && apt-get install -y \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Go-based tools
-RUN echo "Installing Go-based security tools..." && \
-    go install -v github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest && \
-    go install -v github.com/ffuf/ffuf/v2@latest && \
-    go install -v github.com/OJ/gobuster/v3@latest && \
-    go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest && \
-    go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest && \
-    go install -v github.com/projectdiscovery/katana/cmd/katana@latest && \
-    go install -v github.com/lc/gau/v2/cmd/gau@latest && \
-    go install -v github.com/tomnomnom/waybackurls@latest && \
-    go install -v github.com/evilsocket/dnssearch@latest && \
-    go install -v github.com/hahwul/dalfox/v2@latest && \
-    go install -v github.com/ferreiraklet/airixss@latest && \
-    go install -v github.com/hakluke/hakrawler@latest
+# Force HTTP/1.1 for Go's module proxy client - this network intermittently
+# throws HTTP/2 stream INTERNAL_ERROR against proxy.golang.org
+ENV GODEBUG=http2client=0
+
+# Install Go-based tools - one RUN per tool so a stalled/failed download
+# only needs that single tool retried, not the whole batch (this network
+# drops connections to the go module proxy unpredictably)
+RUN go install -v github.com/ffuf/ffuf/v2@latest
+RUN go install -v github.com/OJ/gobuster/v3@latest
+RUN go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest
+RUN go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest
+RUN go install -v github.com/projectdiscovery/katana/cmd/katana@latest
+RUN go install -v github.com/lc/gau/v2/cmd/gau@latest
+RUN go install -v github.com/tomnomnom/waybackurls@latest
+RUN go install -v github.com/evilsocket/dnssearch@latest
+RUN go install -v github.com/hahwul/dalfox/v2@latest
+RUN go install -v github.com/ferreiraklet/airixss@latest
+RUN go install -v github.com/hakluke/hakrawler@latest
+RUN go install -v github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest
 
 # Install feroxbuster (Rust-based)
-RUN wget -q https://github.com/epi052/feroxbuster/releases/latest/download/x86_64-linux-feroxbuster.zip -O /tmp/feroxbuster.zip && \
+RUN FEROX_ARCH=$(case "$(uname -m)" in aarch64|arm64) echo aarch64-linux ;; *) echo x86_64-linux ;; esac) && \
+    wget -q https://github.com/epi052/feroxbuster/releases/latest/download/${FEROX_ARCH}-feroxbuster.zip -O /tmp/feroxbuster.zip && \
     unzip /tmp/feroxbuster.zip -d /usr/local/bin/ && \
     chmod +x /usr/local/bin/feroxbuster && \
     rm /tmp/feroxbuster.zip
 
+# libcurl dev headers needed for pycurl (wfuzz dependency) - not in the
+# original apt-get list, added separately so that big cached step stays intact
+RUN for i in 1 2 3 4 5 6 7 8; do \
+      apt-get update && \
+      (apt-get install -y libcurl4-openssl-dev || apt-get install -y libcurl4-gnutls-dev || apt-get install -y libcurl4t64-dev || apt-get install -y libcurl4-dev) && \
+      command -v curl-config >/dev/null && break; \
+      sleep 15; \
+    done && command -v curl-config && apt-get clean
+
+# wfuzz hard-pins pycurl<=7.43.0.3, which fails to compile against modern
+# Python (Py_TRASHCAN_SAFE_* / Py_TYPE assignment removed). Install a
+# current pycurl first and let wfuzz land on top of it with --no-deps.
+RUN pip3 install --no-cache-dir --break-system-packages 'pycurl>=7.45.3' && \
+    pip3 install --no-cache-dir --break-system-packages --no-deps wfuzz && \
+    pip3 install --no-cache-dir --break-system-packages future
+
 # Install Python-based tools
-RUN pip3 install --no-cache-dir \
-    wfuzz \
+RUN pip3 install --no-cache-dir --break-system-packages \
     arjun \
     corscanner \
     dirsearch \
     xsstrike \
-    subjs \
     shodan \
     censys
 
@@ -67,20 +91,20 @@ RUN git clone --depth 1 https://github.com/drwetter/testssl.sh.git /opt/testssl.
     ln -s /opt/testssl.sh/testssl.sh /usr/local/bin/testssl.sh
 
 # Install SSLyze
-RUN pip3 install --no-cache-dir sslyze
+RUN pip3 install --no-cache-dir --break-system-packages sslyze
 
 # Install git-dumper
-RUN pip3 install --no-cache-dir git-dumper
+RUN pip3 install --no-cache-dir --break-system-packages git-dumper
 
 # Install LinkFinder
 RUN git clone https://github.com/GerbenJavado/LinkFinder.git /opt/LinkFinder && \
-    pip3 install --no-cache-dir -r /opt/LinkFinder/requirements.txt && \
+    pip3 install --no-cache-dir --break-system-packages -r /opt/LinkFinder/requirements.txt && \
     chmod +x /opt/LinkFinder/linkfinder.py && \
     ln -s /opt/LinkFinder/linkfinder.py /usr/local/bin/linkfinder
 
 # Install SecretFinder
 RUN git clone https://github.com/m4ll0k/SecretFinder.git /opt/SecretFinder && \
-    pip3 install --no-cache-dir -r /opt/SecretFinder/requirements.txt && \
+    pip3 install --no-cache-dir --break-system-packages -r /opt/SecretFinder/requirements.txt && \
     chmod +x /opt/SecretFinder/SecretFinder.py && \
     ln -s /opt/SecretFinder/SecretFinder.py /usr/local/bin/secretfinder
 
@@ -91,8 +115,9 @@ RUN curl -fsSL https://deb.nodesource.com/setup_lts.x | bash - && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
-# Install WPScan
-RUN gem install wpscan
+# Install WPScan (yajl-ruby native extension needs ruby dev headers)
+RUN apt-get update && apt-get install -y ruby-dev && apt-get clean && \
+    gem install wpscan
 
 # Install Commix (Command Injection)
 RUN git clone https://github.com/commixproject/commix.git /opt/commix && \

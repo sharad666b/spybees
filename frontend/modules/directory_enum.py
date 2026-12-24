@@ -123,6 +123,37 @@ def _make_remark(path: str, size: int) -> str:
     return ''
 
 
+
+def _get_spa_baseline_size(target: str, timeout: int = 8) -> int:
+    """Return catchall response size if target is a SPA wildcard, else 0.
+
+    Fetches the base URL and a random junk path; if both return HTTP 200 with
+    identical body size the server is a wildcard. Returns the baseline size so
+    callers can compare real results against it rather than skipping the scan.
+    """
+    import urllib.request, urllib.error, random, string
+    import ssl
+    junk = '/' + ''.join(random.choices(string.ascii_lowercase, k=16))
+    sizes = []
+    for p in ('/', junk):
+        url = target.rstrip('/') + p
+        try:
+            req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
+            ctx = ssl.create_default_context()
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+            with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
+                if resp.status != 200:
+                    return 0
+                body = resp.read(65536)
+                sizes.append(len(body))
+        except Exception:
+            return 0
+    if len(sizes) == 2 and sizes[0] == sizes[1] and sizes[0] > 0:
+        return sizes[0]
+    return 0
+
+
 def _scan_single_target(
     target: str,
     dirsearch_bin: str,
@@ -133,16 +164,43 @@ def _scan_single_target(
     """Run dirsearch against one target and return findings."""
     findings: List[Dict] = []
     output_file = None
+
+    # SPA wildcard detection — note baseline size, then continue scanning.
+    # We no longer skip: instead results are annotated with their size so the
+    # analyst can spot paths whose size differs from the catchall baseline.
+    spa_baseline_size = 0
+    try:
+        base_url = target if target.startswith('http') else f'https://{target}'
+        spa_baseline_size = _get_spa_baseline_size(base_url)
+        if spa_baseline_size:
+            logger.info(
+                f'[dirsearch] {target}: SPA/wildcard detected (baseline={spa_baseline_size}B) — '                f'scanning anyway; results annotated with sizes'
+            )
+            logger.finding(
+                'info',
+                f'SPA catchall detected: {target}',
+                f'Target returns HTTP 200 for all paths (baseline size: {spa_baseline_size}B). '                f'Directory enumeration running — results show size per path; '                f'paths with a different size may be real endpoints.',
+            )
+    except Exception:
+        spa_baseline_size = 0  # probe failed — proceed normally
+
     try:
         cmd_prefix = ['python3', dirsearch_bin] if dirsearch_bin.endswith('.py') else [dirsearch_bin]
 
         with tempfile.NamedTemporaryFile(suffix='.json', delete=False, mode='w') as tf:
             output_file = tf.name
 
-        cmd = cmd_prefix + [
-            '-u', target,
+        # Probe BOTH https:// and http:// for bare hosts/IPs so HTTPS-only
+        # services (CDN edges, ALBs requiring SNI) are not missed.
+        import re as _re
+        if _re.match(r'^https?://', target, _re.IGNORECASE):
+            _url_args = ['-u', target]
+        else:
+            _url_args = ['-u', f'https://{target}', '-u', f'http://{target}']
+        cmd = cmd_prefix + _url_args + [
             '-e', ext_str,
             '--include-status', '200',
+            '--timeout', '10',
             '--threads', threads,
             '--output', output_file,
             '--format', 'json',
@@ -152,7 +210,7 @@ def _scan_single_target(
         ]
 
         with _DIRSEARCH_SEMAPHORE:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
 
         if proc.returncode not in (0, 1) and proc.stderr:
             logger.warning(f'[dirsearch] {target} exited {proc.returncode}: {proc.stderr[:200]}')
@@ -192,29 +250,51 @@ def _scan_single_target(
                 skipped += 1
                 continue
 
+            status_code = item.get('status', 200)
+            severity = 'medium'
             remark = _make_remark(path, size_i)
+
+            # Annotate SPA catchall results with size comparison
+            spa_note = ''
+            if spa_baseline_size:
+                if size_i == spa_baseline_size:
+                    spa_note = f' | Catchall (same size as baseline: {spa_baseline_size}B)'
+                    severity = 'info'
+                else:
+                    spa_note = f' | DIFFERENT SIZE from catchall ({spa_baseline_size}B baseline) — potential real path'
+                    severity = 'high'
+
             logger.finding(
-                'medium',
+                severity,
                 f'Directory/File found: {path}',
-                f'HTTP 200 OK | URL: {url} | Size: {size} bytes'
-                + (f' | {remark}' if remark else ''),
+                f'HTTP 200 OK | URL: {url} | Size: {size_i} bytes'
+                + (f' | {remark}' if remark else '') + spa_note,
             )
             findings.append({
                 'type':           'directory_enum',
-                'severity':       'medium',
+                'severity':       severity,
                 'url':            url,
                 'path':           path,
-                'status':         200,
+                'status':         status_code,
                 'size':           size_i,
                 'content_length': size_i,
-                'remarks':        remark,
+                'remarks':        (remark + spa_note).strip(' | '),
             })
 
         if skipped:
             logger.info(f'[dirsearch] {target}: skipped {skipped} path(s) — size ≤ {_MIN_SIZE_BYTES - 1}B')
 
+        # Deduplicate by URL (http→https redirect can cause doubles when both schemes are probed)
+        seen_urls: set = set()
+        deduped = []
+        for f in findings:
+            if f['url'] not in seen_urls:
+                seen_urls.add(f['url'])
+                deduped.append(f)
+        findings = deduped
+
     except subprocess.TimeoutExpired:
-        logger.warning(f'[dirsearch] Scan of {target} timed out after 600 seconds')
+        logger.warning(f'[dirsearch] Scan of {target} timed out after 1800 seconds')
     except Exception as e:
         logger.error(f'[dirsearch] Error scanning {target}: {e}')
     finally:
@@ -316,6 +396,7 @@ def run_bulk(
                 '-l', targets_file,
                 '-e', ext_str,
                 '--include-status', '200',
+                '--timeout', '10',
                 '--threads', threads,
                 '--output', output_file,
                 '--format', 'json',
@@ -344,10 +425,12 @@ def run_bulk(
                         size_i = int(size or 0)
                         if size_i < _MIN_SIZE_BYTES:
                             continue
+                        status_code = item.get('status', 200)
+                        severity = 'medium'
                         remark = _make_remark(path, size_i)
                         findings.append({
-                            'type': 'directory_enum', 'severity': 'medium',
-                            'url': url, 'path': path, 'status': 200,
+                            'type': 'directory_enum', 'severity': severity,
+                            'url': url, 'path': path, 'status': status_code,
                             'size': size_i, 'content_length': size_i,
                             'remarks': remark,
                         })

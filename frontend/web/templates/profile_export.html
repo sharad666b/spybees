@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% block title %}Export — {{ profile.label }} — SpyBees{% endblock %}
+{% block topbar_icon %}file-earmark-spreadsheet{% endblock %}
+{% block topbar_title %}Export — {{ profile.label }}{% endblock %}
+
+{% block content %}
+<style>
+.pe-section {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 20px 22px;
+    margin-bottom: 18px;
+}
+.pe-section h5 {
+    font-weight: 800; font-size: 14px; margin: 0 0 4px;
+    display: flex; align-items: center; gap: 8px;
+}
+.pe-section .sub { font-size: 12px; color: var(--text-muted); margin: 0 0 14px; }
+.pe-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 14px; border: 1px solid var(--border-color); border-radius: 9px;
+    margin-bottom: 8px; flex-wrap: wrap;
+}
+.pe-row:last-child { margin-bottom: 0; }
+.pe-row-main { font-weight: 700; font-size: 13px; color: var(--text-main); }
+.pe-row-meta { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+.pe-badge {
+    font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 20px;
+    background: rgba(124,58,237,.1); color: var(--accent); margin-left: 6px;
+}
+.pe-btn {
+    font-size: 12px; font-weight: 600; padding: 6px 13px; border-radius: 7px;
+    border: 1.5px solid var(--border-color); color: var(--text-main); text-decoration: none;
+    display: inline-flex; align-items: center; gap: 5px; cursor: pointer; background: transparent;
+    transition: all .15s;
+}
+.pe-btn:hover { border-color: var(--accent); color: var(--accent); }
+.pe-btn.primary { background: linear-gradient(135deg, var(--accent) 0%, #5b21b6 100%); border: none; color: #fff; }
+.pe-btn.primary:hover { opacity: .88; color: #fff; }
+.pe-empty { font-size: 12px; color: var(--text-muted); padding: 10px 2px; }
+</style>
+
+<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:20px;">
+    <div>
+        <h1 style="margin:0;font-size:1.6rem;font-weight:800;">
+            <i class="bi bi-file-earmark-spreadsheet" style="color:var(--accent);"></i> Export — {{ profile.label }}
+        </h1>
+        <p style="margin:4px 0 0;color:var(--text-muted);font-size:13px;">
+            <i class="bi bi-calendar-range"></i> {{ profile.start_date }} → {{ profile.end_date }} —
+            exports here are always scoped to this quarter only, never mixed with other profiles.
+        </p>
+    </div>
+    <a href="/profiles" class="pe-btn"><i class="bi bi-arrow-left"></i> Back to Profile Management</a>
+</div>
+
+<!-- Export everything -->
+<div class="pe-section">
+    <h5><i class="bi bi-download" style="color:var(--accent);"></i> Export Everything</h5>
+    <p class="sub">All tools, all domains, all uploaded files — this quarter only, one sheet per tool.</p>
+    <div style="display:flex;gap:8px;">
+        <a href="/api/export/all-tools-csv?audit_profile_id={{ profile.id }}" class="pe-btn">
+            <i class="bi bi-filetype-csv"></i> CSV
+        </a>
+        <a href="/api/export/all-tools-xlsx?audit_profile_id={{ profile.id }}" class="pe-btn primary">
+            <i class="bi bi-file-earmark-excel"></i> Excel (colored)
+        </a>
+    </div>
+</div>
+
+<!-- By domain -->
+<div class="pe-section">
+    <h5><i class="bi bi-globe2" style="color:var(--accent);"></i> Export by Domain</h5>
+    <p class="sub">One domain's findings across every tool.</p>
+    {% if by_domain %}
+        {% for domain, d in by_domain.items()|sort %}
+        <div class="pe-row">
+            <div>
+                <div class="pe-row-main">{{ domain }}<span class="pe-badge">{{ d.findings }} findings</span></div>
+                <div class="pe-row-meta">
+                    {% if d.severity.critical %}<span style="color:#d32f2f;">{{ d.severity.critical }} critical</span>&nbsp;{% endif %}
+                    {% if d.severity.high %}<span style="color:#f57c00;">{{ d.severity.high }} high</span>&nbsp;{% endif %}
+                    {% if d.severity.medium %}<span style="color:#f9a825;">{{ d.severity.medium }} medium</span>&nbsp;{% endif %}
+                    {% if d.severity.low %}<span style="color:#1565c0;">{{ d.severity.low }} low</span>&nbsp;{% endif %}
+                    {% if d.severity.info %}<span>{{ d.severity.info }} info</span>{% endif %}
+                </div>
+            </div>
+            <div style="display:flex;gap:8px;">
+                <a href="/api/export/all-tools-csv?audit_profile_id={{ profile.id }}&domain={{ domain }}" class="pe-btn">
+                    <i class="bi bi-filetype-csv"></i> CSV
+                </a>
+                <a href="/api/export/all-tools-xlsx?audit_profile_id={{ profile.id }}&domain={{ domain }}" class="pe-btn">
+                    <i class="bi bi-file-earmark-excel"></i> Excel
+                </a>
+            </div>
+        </div>
+        {% endfor %}
+    {% else %}
+        <div class="pe-empty"><i class="bi bi-inbox"></i> No completed scans in this profile yet.</div>
+    {% endif %}
+</div>
+
+<!-- By uploaded filename -->
+<div class="pe-section">
+    <h5><i class="bi bi-file-earmark-arrow-up" style="color:var(--accent);"></i> Export by Uploaded File</h5>
+    <p class="sub">Only the targets from one bulk upload (e.g. one client's domain list).</p>
+    {% if by_file %}
+        {% for bulk_id, f in by_file.items()|sort(attribute='1.filename') %}
+        <div class="pe-row">
+            <div>
+                <div class="pe-row-main">{{ f.filename }}<span class="pe-badge">{{ f.findings }} findings</span></div>
+                <div class="pe-row-meta">{{ f.domains }} domain{{ 's' if f.domains != 1 else '' }} in this file</div>
+            </div>
+            <div style="display:flex;gap:8px;">
+                <a href="/api/export/all-tools-csv?audit_profile_id={{ profile.id }}&bulk_id={{ bulk_id }}" class="pe-btn">
+                    <i class="bi bi-filetype-csv"></i> CSV
+                </a>
+                <a href="/api/export/all-tools-xlsx?audit_profile_id={{ profile.id }}&bulk_id={{ bulk_id }}" class="pe-btn">
+                    <i class="bi bi-file-earmark-excel"></i> Excel
+                </a>
+            </div>
+        </div>
+        {% endfor %}
+    {% else %}
+        <div class="pe-empty"><i class="bi bi-inbox"></i> No bulk file uploads tagged to this profile yet — single-target scans don't have a source file.</div>
+    {% endif %}
+</div>
+
+<!-- By tool -->
+<div class="pe-section">
+    <h5><i class="bi bi-tools" style="color:var(--accent);"></i> Export by Tool</h5>
+    <p class="sub">One tool's findings, combined across every domain in this quarter.</p>
+    {% if by_tool %}
+        {% for tool, count in by_tool.items()|sort %}
+        <div class="pe-row">
+            <div class="pe-row-main">{{ tool.replace('_', ' ')|title }}<span class="pe-badge">{{ count }} findings</span></div>
+            <div style="display:flex;gap:8px;">
+                <a href="/api/export/tool-csv/{{ tool }}?audit_profile_id={{ profile.id }}" class="pe-btn">
+                    <i class="bi bi-filetype-csv"></i> CSV
+                </a>
+                <a href="/api/export/tool-xlsx/{{ tool }}?audit_profile_id={{ profile.id }}" class="pe-btn">
+                    <i class="bi bi-file-earmark-excel"></i> Excel
+                </a>
+            </div>
+        </div>
+        {% endfor %}
+    {% else %}
+        <div class="pe-empty"><i class="bi bi-inbox"></i> No completed scans in this profile yet.</div>
+    {% endif %}
+</div>
+{% endblock %}

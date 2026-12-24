@@ -136,16 +136,25 @@ def run(target: str, engine: ScannerEngine, logger: WebBoxLogger, config: Dict) 
             gmp.start_task(task_id)
             logger.info(f'[openvas] Scan task {task_id} started')
 
-            # Poll until done (max 30 min) — pass stop_event so the stop
+            # Poll until done (max 2h) — pass stop_event so the stop
             # button actually tells gvmd to halt the running task.
             stop_event = config.get('stop_event') if config else None
             findings = _poll_and_collect(gmp, task_id, host, logger,
-                                         timeout=1800, stop_event=stop_event)
+                                         timeout=7200, stop_event=stop_event)
 
-            # Cleanup
+            # Cleanup — only delete the task/target once gvmd confirms the
+            # scan actually reached a terminal state. If polling gave up
+            # (timeout) while the scan was still running, leave the task in
+            # place so it keeps running and results aren't lost/orphaned.
             try:
-                gmp.delete_task(task_id, ultimate=True)
-                gmp.delete_target(target_id, ultimate=True)
+                final_status = gmp.get_task(task_id).find('.//status')
+                final_status_text = final_status.text if final_status is not None else ''
+                if final_status_text in ('Done', 'Stopped', 'Interrupted'):
+                    gmp.delete_task(task_id, ultimate=True)
+                    gmp.delete_target(target_id, ultimate=True)
+                else:
+                    logger.warning(f'[openvas] Task {task_id} still {final_status_text or "unknown"} '
+                                    f'after polling gave up — leaving it running in GVM instead of deleting it')
             except Exception:
                 pass
 
@@ -160,7 +169,7 @@ def run(target: str, engine: ScannerEngine, logger: WebBoxLogger, config: Dict) 
 
 
 def _poll_and_collect(gmp, task_id: str, host: str,
-                      logger: WebBoxLogger, timeout: int = 1800,
+                      logger: WebBoxLogger, timeout: int = 7200,
                       stop_event=None) -> List[Dict]:
     findings: List[Dict] = []
     import xml.etree.ElementTree as ET

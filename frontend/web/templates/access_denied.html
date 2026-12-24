@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Access Denied — SpyBees{% endblock %}
+{% block topbar_icon %}shield-lock-fill{% endblock %}
+{% block topbar_title %}Access Denied{% endblock %}
+
+{% block content %}
+<div class="empty-state">
+    <i class="bi bi-shield-lock-fill" style="color:#ef4444;"></i>
+    <p style="font-size:16px;font-weight:700;color:var(--text-main);">You don't have permission to access this.</p>
+    <p>Ask an administrator to grant your role access to this function.</p>
+    <a href="/" class="btn-wb" style="margin-top:12px;"><i class="bi bi-house-fill"></i> Back to Dashboard</a>
+</div>
+{% endblock %}

@@ -306,6 +306,8 @@ class ScanOrchestrator:
             'idor_scan',
             # OWASP Top 10
             'owasp_scan',
+            # Scheduled dangling-DNS / subdomain-takeover monitor
+            'dangling_dns_monitor',
         ]
 
     def _run_module(self, module_name: str, profile_config: Dict, report_dir: str):
@@ -339,6 +341,8 @@ class ScanOrchestrator:
                 'idor_scan',
                 # OWASP Top 10
                 'owasp_scan',
+                # Scheduled dangling-DNS / subdomain-takeover monitor
+                'dangling_dns_monitor',
             }
             if module_name not in known_modules:
                 self.logger.warning(f"Unknown module: {module_name}")
