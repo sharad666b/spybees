@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}App Logs — Spybees{% endblock %}
+{% block title %}App Logs — SpyBees{% endblock %}
 {% block topbar_icon %}journal-code{% endblock %}
 {% block topbar_title %}App Logs — HTTP Request/Response Browser{% endblock %}
 
@@ -256,7 +256,7 @@
                         <th>Status</th>
                         <th>Size</th>
                         <th>Time (ms)</th>
-                        <th></th>
+                        <th data-no-sort></th>
                     </tr>
                 </thead>
                 <tbody id="logsBody">
@@ -275,10 +275,13 @@
 {% endblock %}
 
 {% block extra_js %}
+<script src="{{ url_for('static', filename='js/search-sort.js') }}"></script>
 <script>
+if (window.wbInitTableSearchSort) wbInitTableSearchSort('logsTable');
+// Note: this table is server-paginated, so sort applies to the current page only.
 let _currentPage = 1;
 let _totalRecords = 0;
-const PER_PAGE = 50;
+const PER_PAGE = 10;
 
 function _fmtTime(iso) {
     if (!iso) return '';

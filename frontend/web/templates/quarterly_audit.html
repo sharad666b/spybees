@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Quarterly Audit — Spybees{% endblock %}
+{% block title %}Quarterly Audit — SpyBees{% endblock %}
 {% block topbar_icon %}calendar2-check-fill{% endblock %}
 {% block topbar_title %}Quarterly Audit Reports{% endblock %}
 
@@ -181,6 +181,25 @@
         Leave both blank to include all historical data.
     </p>
 
+    <div style="margin-bottom:14px;">
+        <label style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.5px;display:block;margin-bottom:4px;">
+            <i class="bi bi-collection-fill"></i> Audit Profile (optional — more reliable than dates alone)
+        </label>
+        <select id="profileSelect" onchange="onProfileSelect()"
+            style="background:var(--bg-main,#f0f2f8);border:1px solid var(--border-color);
+                   border-radius:7px;padding:7px 12px;font-size:13px;color:var(--text-main);min-width:280px;">
+            <option value="">— None (use date range / all data below) —</option>
+            {% for p in audit_profiles %}
+            <option value="{{ p.id }}" data-start="{{ p.start_date }}" data-end="{{ p.end_date }}" data-label="{{ p.label }}">
+                {{ p.label }} ({{ p.start_date }} → {{ p.end_date }}){% if p.status == 'closed' %} · closed{% endif %}
+            </option>
+            {% endfor %}
+        </select>
+        <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">
+            Picking a profile filters by every scan explicitly tagged with it (even if run a day late) — the date range below is auto-filled but optional on top of that.
+        </div>
+    </div>
+
     <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px;">
         <div>
             <label style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.5px;display:block;margin-bottom:4px;">
@@ -298,9 +317,11 @@ async function generateAudit() {
     const auditLabel = document.getElementById('auditLabel').value.trim();
     const dateFrom   = document.getElementById('dateFrom').value.trim();
     const dateTo     = document.getElementById('dateTo').value.trim();
+    const profileId  = document.getElementById('profileSelect').value;
 
     const body = {};
     if (targets.length) body.targets    = targets;
+    if (profileId)      body.profile_id  = profileId;
     if (auditLabel)     body.audit_label = auditLabel;
     if (dateFrom)       body.date_from   = dateFrom;
     if (dateTo)         body.date_to     = dateTo;
@@ -398,6 +419,25 @@ async function loadArchive() {
         document.getElementById('reportCount').textContent = data.reports.length;
     } catch(e) { /* ignore */ }
 }
+
+function onProfileSelect() {
+    const sel = document.getElementById('profileSelect');
+    const opt = sel.options[sel.selectedIndex];
+    if (!opt || !opt.value) return;
+    document.getElementById('dateFrom').value   = opt.dataset.start || '';
+    document.getElementById('dateTo').value     = opt.dataset.end   || '';
+    document.getElementById('auditLabel').value = opt.dataset.label || '';
+}
+
+// Preselect from URL (e.g. linked from Profile Management)
+(function() {
+    const preselect = new URLSearchParams(window.location.search).get('audit_profile_id');
+    if (preselect) {
+        const sel = document.getElementById('profileSelect');
+        sel.value = preselect;
+        onProfileSelect();
+    }
+})();
 
 function setQuickRange(q) {
     const year = new Date().getFullYear();

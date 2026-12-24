@@ -128,104 +128,6 @@
     </div>
 </div>
 
-<!-- ── SYSTEM RESOURCES + LIVE CHART ────────────────────────── -->
-<div class="wb-card mb-4" id="sysResCard">
-    <div class="wb-card-header">
-        <h5><i class="bi bi-cpu-fill"></i> System Resources — Live Monitor
-            <span id="sysResActiveScans" style="margin-left:10px;font-size:11px;font-weight:600;
-                  padding:2px 8px;border-radius:20px;background:rgba(124,58,237,.12);
-                  color:var(--accent);display:none;">
-                <i class="bi bi-activity"></i> <span id="sysResActiveScanCount">0</span> scan(s) running
-            </span>
-        </h5>
-        <div style="display:flex;align-items:center;gap:12px;">
-            <span id="sysResLiveDot" style="width:7px;height:7px;border-radius:50%;background:#6b7280;
-                  display:inline-block;flex-shrink:0;" title="Waiting for data…"></span>
-            <span style="font-size:11px;color:var(--text-muted);">Last 60 s · 1 s interval</span>
-        </div>
-    </div>
-    <div class="wb-card-body" style="padding:16px 20px 20px;">
-
-        <!-- ── Gauge row ─────────────────────────────────────── -->
-        <div class="row g-3 mb-3">
-
-            <!-- CPU gauge -->
-            <div class="col-12 col-md-6">
-                <div style="background:#f8f9fc;border:1px solid var(--border-color);border-radius:10px;padding:14px 16px;">
-                    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-                        <span style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--text-main);">
-                            <span style="width:30px;height:30px;border-radius:8px;background:rgba(124,58,237,.12);
-                                  display:flex;align-items:center;justify-content:center;">
-                                <i class="bi bi-cpu" style="color:var(--accent);font-size:15px;"></i>
-                            </span>
-                            CPU Usage
-                        </span>
-                        <div style="text-align:right;">
-                            <div id="dashCpuPct" style="font-size:26px;font-weight:800;font-variant-numeric:tabular-nums;
-                                  color:#22c55e;line-height:1;transition:color .4s ease;">—</div>
-                            <div style="font-size:10px;color:var(--text-muted);margin-top:2px;">current</div>
-                        </div>
-                    </div>
-                    <div style="height:10px;background:#e5e7eb;border-radius:5px;overflow:hidden;">
-                        <div id="dashCpuBar" style="height:100%;width:0%;border-radius:5px;background:#22c55e;
-                             transition:width .5s ease,background-color .4s ease;"></div>
-                    </div>
-                    <div style="display:flex;justify-content:space-between;margin-top:6px;">
-                        <span id="dashCpuDetail" style="font-size:11px;color:var(--text-muted);">—</span>
-                        <span id="dashCpuPeak" style="font-size:11px;color:var(--text-muted);">peak —</span>
-                    </div>
-                </div>
-            </div>
-
-            <!-- RAM gauge -->
-            <div class="col-12 col-md-6">
-                <div style="background:#f8f9fc;border:1px solid var(--border-color);border-radius:10px;padding:14px 16px;">
-                    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-                        <span style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--text-main);">
-                            <span style="width:30px;height:30px;border-radius:8px;background:rgba(59,130,246,.1);
-                                  display:flex;align-items:center;justify-content:center;">
-                                <i class="bi bi-memory" style="color:#3b82f6;font-size:15px;"></i>
-                            </span>
-                            RAM Usage
-                        </span>
-                        <div style="text-align:right;">
-                            <div id="dashRamPct" style="font-size:26px;font-weight:800;font-variant-numeric:tabular-nums;
-                                  color:#22c55e;line-height:1;transition:color .4s ease;">—</div>
-                            <div style="font-size:10px;color:var(--text-muted);margin-top:2px;">current</div>
-                        </div>
-                    </div>
-                    <div style="height:10px;background:#e5e7eb;border-radius:5px;overflow:hidden;">
-                        <div id="dashRamBar" style="height:100%;width:0%;border-radius:5px;background:#22c55e;
-                             transition:width .5s ease,background-color .4s ease;"></div>
-                    </div>
-                    <div style="display:flex;justify-content:space-between;margin-top:6px;">
-                        <span id="dashRamDetail" style="font-size:11px;color:var(--text-muted);">—</span>
-                        <span id="dashRamPeak" style="font-size:11px;color:var(--text-muted);">peak —</span>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- ── Live chart ────────────────────────────────────── -->
-        <div style="background:#f8f9fc;border:1px solid var(--border-color);border-radius:10px;padding:14px 16px;">
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-                <span style="font-size:12px;font-weight:700;color:var(--text-main);display:flex;align-items:center;gap:6px;">
-                    <i class="bi bi-graph-up" style="color:var(--accent);"></i>
-                    CPU &amp; RAM — Rolling 60-second History
-                </span>
-                <div style="display:flex;align-items:center;gap:14px;font-size:11px;color:var(--text-muted);">
-                    <span><span style="display:inline-block;width:10px;height:3px;background:#7c3aed;border-radius:2px;vertical-align:middle;margin-right:4px;"></span>CPU</span>
-                    <span><span style="display:inline-block;width:10px;height:3px;background:#3b82f6;border-radius:2px;vertical-align:middle;margin-right:4px;"></span>RAM</span>
-                    <span id="sysChartStatus" style="color:var(--text-muted);font-style:italic;">waiting…</span>
-                </div>
-            </div>
-            <div style="position:relative;height:160px;">
-                <canvas id="sysLiveChart"></canvas>
-            </div>
-        </div>
-
-    </div>
-</div>
 
 <!-- ── SCAN DASHBOARD PANEL ────────────────────────────────── -->
 <div class="wb-card mb-4" id="scanDashboardPanel">
@@ -307,9 +209,13 @@
 <div class="wb-card">
     <div class="wb-card-header">
         <h5><i class="bi bi-clock-history"></i> Recent Scans</h5>
-        <a href="/reports" class="btn-wb btn-wb-outline btn-wb-sm">
-            <i class="bi bi-file-earmark-text"></i> All Reports
-        </a>
+        <div style="display:flex;align-items:center;gap:10px;">
+            <input id="recentScansSearchInput" type="text" placeholder="🔍 Search target / IP / domain…"
+                   style="min-width:220px;padding:6px 10px;border:1px solid var(--border-color);border-radius:7px;">
+            <a href="/reports" class="btn-wb btn-wb-outline btn-wb-sm">
+                <i class="bi bi-file-earmark-text"></i> All Reports
+            </a>
+        </div>
     </div>
     <div class="wb-card-body p-0">
         {% if scan_history %}
@@ -322,7 +228,7 @@
                         <th>Status</th>
                         <th>Findings</th>
                         <th>Started</th>
-                        <th>Actions</th>
+                        <th data-no-sort>Actions</th>
                     </tr>
                 </thead>
                 <tbody id="recentScansBody">
@@ -379,7 +285,14 @@
                                     style="border-color:rgba(139,92,246,.4);color:#a78bfa;">
                                 <i class="bi bi-robot"></i> AI
                             </button>
-                            {% elif scan.status == 'running' %}
+                            <!-- === bughunter_addon dash-btn v3 begin === -->
+                            <a href="/hunter?target={{ scan.report_dir|basename }}&autorun=1#triage"
+                               class="btn-wb btn-wb-sm btn-wb-outline"
+                               title="Deep triage with on-prem Foundation-Sec-8B"
+                               style="border-color:rgba(124,58,237,.5);color:#a78bfa;">
+                                <i class="bi bi-crosshair"></i> Hunt
+                            </a>
+                            <!-- === bughunter_addon dash-btn v3 end === -->                            {% elif scan.status == 'running' %}
                             <button class="btn-wb btn-wb-sm btn-wb-outline"
                                     onclick="scrollToLive('{{ scan.id }}')">
                                 <i class="bi bi-eye"></i> Live
@@ -478,6 +391,7 @@
 
 {% block extra_js %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="{{ url_for('static', filename='js/search-sort.js') }}"></script>
 <script>
 const socket = window._wbSocket;
 
@@ -673,6 +587,7 @@ function createLiveScanCard(scanId, target, profile) {
                 </button>
             </td>`;
         tbody.prepend(tr);
+        if (window.wbRefreshPagination) wbRefreshPagination('recentScansTable');
 
         // Remove empty-state if present
         const empty = tbody.closest('.wb-card').querySelector('.empty-state');
@@ -1270,228 +1185,9 @@ async function initCharts() {
 }
 initCharts();
 
-// ── System Resource Monitor — Live Chart ──────────────────────
-(function () {
-    // ── DOM refs ────────────────────────────────────────────
-    var _cpuBar    = document.getElementById('dashCpuBar');
-    var _cpuPct    = document.getElementById('dashCpuPct');
-    var _cpuDetail = document.getElementById('dashCpuDetail');
-    var _cpuPeak   = document.getElementById('dashCpuPeak');
-    var _ramBar    = document.getElementById('dashRamBar');
-    var _ramPct    = document.getElementById('dashRamPct');
-    var _ramDetail = document.getElementById('dashRamDetail');
-    var _ramPeak   = document.getElementById('dashRamPeak');
-    var _badge     = document.getElementById('sysResActiveScans');
-    var _badgeNum  = document.getElementById('sysResActiveScanCount');
-    var _liveDot   = document.getElementById('sysResLiveDot');
-    var _chartStatus = document.getElementById('sysChartStatus');
-
-    // ── Config ──────────────────────────────────────────────
-    var MAX_POINTS  = 60;   // 60-second rolling window
-    var GREEN  = '#22c55e';
-    var YELLOW = '#eab308';
-    var RED    = '#ef4444';
-
-    // ── State ───────────────────────────────────────────────
-    var _cpuHistory = new Array(MAX_POINTS).fill(null);
-    var _ramHistory = new Array(MAX_POINTS).fill(null);
-    var _timeLabels = [];
-    var _peakCpu = 0, _peakRam = 0;
-    var _sampleCount = 0;
-
-    // Build initial empty time labels (60 → 1 seconds ago)
-    for (var i = MAX_POINTS; i >= 1; i--) {
-        _timeLabels.push(i === 1 ? 'now' : '-' + (i - 1) + 's');
-    }
-
-    // ── Color helper ────────────────────────────────────────
-    function _color(pct) {
-        return pct < 50 ? GREEN : pct < 80 ? YELLOW : RED;
-    }
-
-    // ── Gauge updater ────────────────────────────────────────
-    function _applyGauge(bar, pctEl, pct) {
-        if (!bar || !pctEl) return;
-        var c = _color(pct);
-        bar.style.width = Math.min(pct, 100).toFixed(1) + '%';
-        bar.style.background = c;
-        pctEl.textContent = pct.toFixed(1) + '%';
-        pctEl.style.color = c;
-    }
-
-    // ── Chart.js live chart ──────────────────────────────────
-    var _chart = null;
-
-    function _initChart() {
-        if (typeof Chart === 'undefined') return;
-        var ctx = document.getElementById('sysLiveChart');
-        if (!ctx) return;
-
-        _chart = new Chart(ctx, {
-            type: 'line',
-            data: {
-                labels: _timeLabels.slice(),
-                datasets: [
-                    {
-                        label: 'CPU %',
-                        data: _cpuHistory.slice(),
-                        borderColor: '#7c3aed',
-                        backgroundColor: 'rgba(124,58,237,.10)',
-                        borderWidth: 2,
-                        pointRadius: 0,
-                        pointHoverRadius: 4,
-                        tension: 0.35,
-                        fill: true,
-                        spanGaps: false,
-                    },
-                    {
-                        label: 'RAM %',
-                        data: _ramHistory.slice(),
-                        borderColor: '#3b82f6',
-                        backgroundColor: 'rgba(59,130,246,.08)',
-                        borderWidth: 2,
-                        pointRadius: 0,
-                        pointHoverRadius: 4,
-                        tension: 0.35,
-                        fill: true,
-                        spanGaps: false,
-                    }
-                ]
-            },
-            options: {
-                animation: false,          // no animation — real-time
-                responsive: true,
-                maintainAspectRatio: false,
-                interaction: { mode: 'index', intersect: false },
-                plugins: {
-                    legend: { display: false },
-                    tooltip: {
-                        backgroundColor: 'rgba(13,13,26,.92)',
-                        titleColor: '#a78bfa',
-                        bodyColor: '#c9d1d9',
-                        borderColor: 'rgba(124,58,237,.3)',
-                        borderWidth: 1,
-                        padding: 10,
-                        callbacks: {
-                            label: function(ctx) {
-                                var v = ctx.parsed.y;
-                                return v === null ? null : ' ' + ctx.dataset.label + ': ' + v.toFixed(1) + '%';
-                            }
-                        }
-                    }
-                },
-                scales: {
-                    x: {
-                        ticks: {
-                            color: '#94a3b8',
-                            font: { size: 9 },
-                            maxTicksLimit: 7,
-                            maxRotation: 0,
-                        },
-                        grid: { color: 'rgba(0,0,0,.05)' },
-                    },
-                    y: {
-                        min: 0,
-                        max: 100,
-                        ticks: {
-                            color: '#94a3b8',
-                            font: { size: 9 },
-                            callback: function(v) { return v + '%'; },
-                            stepSize: 25,
-                        },
-                        grid: { color: 'rgba(0,0,0,.06)' },
-                    }
-                }
-            }
-        });
-    }
-
-    // ── Push new data point to the rolling chart ─────────────
-    function _pushPoint(cpu, ram) {
-        if (!_chart) return;
-
-        // Shift oldest point off, push new value on
-        _cpuHistory.shift(); _cpuHistory.push(cpu);
-        _ramHistory.shift(); _ramHistory.push(ram);
-
-        // Roll time labels: shift left, put 'now' at end, renumber the rest
-        var newLabels = [];
-        for (var i = MAX_POINTS; i >= 1; i--) {
-            newLabels.push(i === 1 ? 'now' : '-' + (i - 1) + 's');
-        }
-
-        _chart.data.labels              = newLabels;
-        _chart.data.datasets[0].data    = _cpuHistory.slice();
-        _chart.data.datasets[1].data    = _ramHistory.slice();
-        _chart.update('none');  // 'none' = skip animation for real-time perf
-    }
-
-    // ── Live-dot pulse helper ─────────────────────────────────
-    function _setLive(ok) {
-        if (!_liveDot) return;
-        _liveDot.style.background   = ok ? GREEN : '#6b7280';
-        _liveDot.style.boxShadow    = ok ? '0 0 6px ' + GREEN : 'none';
-        _liveDot.title              = ok ? 'Live' : 'Waiting for data…';
-    }
-
-    // ── Socket handler ────────────────────────────────────────
-    socket.on('system_metrics', function (d) {
-        _sampleCount++;
-
-        // Gauges
-        _applyGauge(_cpuBar, _cpuPct, d.cpu);
-        _applyGauge(_ramBar, _ramPct, d.ram);
-
-        // Detail lines
-        if (_cpuDetail) _cpuDetail.textContent =
-            (d.cpu_cores || '?') + ' core' + (d.cpu_cores !== 1 ? 's' : '') +
-            ' · ' + (d.cpu_threads || '?') + ' threads';
-        if (_ramDetail) _ramDetail.textContent =
-            (d.ram_used_gb != null ? d.ram_used_gb.toFixed(2) : '?') + ' GB / ' +
-            (d.ram_total_gb != null ? d.ram_total_gb.toFixed(2) : '?') + ' GB';
-
-        // Peak tracking
-        if (d.cpu > _peakCpu) { _peakCpu = d.cpu; }
-        if (d.ram > _peakRam) { _peakRam = d.ram; }
-        if (_cpuPeak) _cpuPeak.textContent = 'peak ' + _peakCpu.toFixed(1) + '%';
-        if (_ramPeak) _ramPeak.textContent = 'peak ' + _peakRam.toFixed(1) + '%';
-
-        // Chart
-        _pushPoint(d.cpu, d.ram);
-
-        // Live dot + status
-        _setLive(true);
-        if (_chartStatus) {
-            var now = new Date();
-            var hh = String(now.getHours()).padStart(2, '0');
-            var mm = String(now.getMinutes()).padStart(2, '0');
-            var ss = String(now.getSeconds()).padStart(2, '0');
-            _chartStatus.style.fontStyle = 'normal';
-            _chartStatus.textContent = 'last update ' + hh + ':' + mm + ':' + ss;
-        }
-    });
-
-    // ── Active-scan badge ─────────────────────────────────────
-    var _running = 0;
-    function _refreshBadge(delta) {
-        _running = Math.max(0, _running + delta);
-        _setBadge(_running);
-    }
-    function _setBadge(n) {
-        if (!_badge || !_badgeNum) return;
-        _badgeNum.textContent = n;
-        _badge.style.display = n > 0 ? '' : 'none';
-    }
-    socket.on('scan_started',      function () { _refreshBadge(+1); });
-    socket.on('scan_completed',    function () { _refreshBadge(-1); });
-    socket.on('scan_failed',       function () { _refreshBadge(-1); });
-    socket.on('all_scans_stopped', function () { _setBadge(0); });
-    _setBadge(parseInt(document.getElementById('stat-active')?.textContent || '0', 10));
-
-    // ── Bootstrap the chart as soon as Chart.js is ready ─────
-    // Chart.js is loaded via the same <script> tag above; defer one tick
-    // to ensure the canvas has been painted by the browser.
-    setTimeout(_initChart, 0);
-})();
+// ── Recent scans: search + click-to-sort ─────────────────
+if (window.wbInitTableSearchSort) {
+    wbInitTableSearchSort('recentScansTable', 'recentScansSearchInput', { pageSize: 10 });
+}
 </script>
 {% endblock %}

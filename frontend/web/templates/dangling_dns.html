@@ -1,0 +1,256 @@
+{% extends "base.html" %}
+{% block title %}Dangling DNS Monitor — SpyBees{% endblock %}
+{% block topbar_icon %}broadcast-pin{% endblock %}
+{% block topbar_title %}Dangling DNS / Subdomain Takeover Monitor{% endblock %}
+
+{% block content %}
+<style>
+.dd-table { width:100%; border-collapse:collapse; font-size:13px; }
+.dd-table th {
+    padding: 10px 14px; background: #f8f9fc; color: var(--text-muted);
+    font-weight: 700; font-size: 11px; text-transform: uppercase;
+    letter-spacing: .6px; border-bottom: 2px solid var(--border-color);
+    text-align: left; white-space: nowrap;
+}
+.dd-table td { padding: 11px 14px; border-bottom: 1px solid var(--border-color); vertical-align: middle; }
+.dd-table tr:last-child td { border-bottom: none; }
+.dd-table tr:hover td { background: #f8f9fc; }
+[data-theme="dark"] .dd-table th { background: #1a1a30 !important; color: var(--text-muted) !important; }
+[data-theme="dark"] .dd-table td { background: transparent !important; }
+[data-theme="dark"] .dd-table tr:hover td { background: #1e1e38 !important; }
+
+.dd-sev { display:inline-flex; align-items:center; gap:5px; font-size:11px; font-weight:700; padding:3px 10px; border-radius:20px; white-space:nowrap; text-transform:uppercase; }
+.dd-sev-high   { background: rgba(239,68,68,.15);  color: #dc2626; }
+.dd-sev-medium { background: rgba(234,179,8,.15);  color: #d97706; }
+.dd-sev-low    { background: rgba(59,130,246,.15); color: #1d4ed8; }
+
+.dd-status-sel {
+    background: var(--card-bg); border: 1px solid var(--border-color);
+    border-radius: 7px; padding: 4px 8px; font-size: 12px; color: var(--text-main); outline: none;
+}
+.dd-status-sel.open           { border-color: #dc2626; color: #dc2626; }
+.dd-status-sel.resolved       { border-color: #16a34a; color: #16a34a; }
+.dd-status-sel.false_positive { border-color: var(--text-muted); color: var(--text-muted); }
+
+.dd-notes-input {
+    width: 100%; min-width: 140px; background: var(--card-bg); border: 1px solid var(--border-color);
+    border-radius: 7px; padding: 5px 8px; font-size: 12px; color: var(--text-main); outline: none;
+}
+.dd-notes-input:focus { border-color: var(--accent); }
+
+.dd-mono { font-family: 'Courier New', monospace; font-size: 12px; }
+.dd-domain-chip {
+    display:inline-block; font-size:10px; font-weight:700; padding:2px 8px; border-radius:12px;
+    background: rgba(124,58,237,.12); color: var(--accent);
+}
+
+.filter-bar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:18px; }
+.filter-bar input, .filter-bar select {
+    background: var(--card-bg); border: 1px solid var(--border-color);
+    border-radius: 8px; padding: 7px 12px; font-size: 13px; color: var(--text-main); outline: none;
+}
+.filter-bar input:focus, .filter-bar select:focus { border-color: var(--accent); }
+
+.sum-row { display:flex; gap:14px; flex-wrap:wrap; margin-bottom:22px; }
+.sum-box { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 10px; padding: 14px 22px; text-align: center; min-width: 110px; }
+.sum-box .num { font-size: 1.9rem; font-weight: 800; }
+.sum-box .lbl { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+
+.empty-msg { text-align:center; padding:60px; color:var(--text-muted); }
+.empty-msg i { font-size:48px; opacity:.3; }
+</style>
+
+<div class="wb-page-header">
+    <h1><i class="bi bi-broadcast-pin"></i> Dangling DNS / Subdomain Takeover Monitor</h1>
+    <p>Dual-resolver-verified dangling CNAME / orphaned-A-record findings, reused from existing subdomain enumeration data. Detection only — nothing here ever claims or registers a flagged resource. Run the <strong>Dangling DNS</strong> scan profile (optionally on a schedule) to populate and refresh this list.</p>
+</div>
+
+<div class="sum-row" id="sumRow" style="display:none;">
+    <div class="sum-box"><div class="num" id="sumHigh"   style="color:#dc2626;">0</div><div class="lbl">High</div></div>
+    <div class="sum-box"><div class="num" id="sumMedium" style="color:#d97706;">0</div><div class="lbl">Medium</div></div>
+    <div class="sum-box"><div class="num" id="sumLow"    style="color:#1d4ed8;">0</div><div class="lbl">Low</div></div>
+    <div class="sum-box"><div class="num" id="sumOpen"   style="color:var(--accent);">0</div><div class="lbl">Open</div></div>
+    <div class="sum-box"><div class="num" id="sumTotal"  style="color:var(--text-main);">0</div><div class="lbl">Total Tracked</div></div>
+</div>
+
+<div class="filter-bar">
+    <input id="searchInput" type="text" placeholder="🔍 Search subdomain / service / domain…" oninput="filterTable()" style="min-width:260px;">
+    <select id="statusFilter" onchange="filterTable()">
+        <option value="">All Statuses</option>
+        <option value="open">Open</option>
+        <option value="resolved">Resolved</option>
+        <option value="false_positive">False Positive</option>
+    </select>
+    <select id="severityFilter" onchange="filterTable()">
+        <option value="">All Severities</option>
+        <option value="high">High</option>
+        <option value="medium">Medium</option>
+        <option value="low">Low</option>
+    </select>
+    <button class="btn-wb btn-wb-sm" onclick="loadItems()">
+        <i class="bi bi-arrow-clockwise"></i> Refresh
+    </button>
+</div>
+
+<div class="wb-card">
+    <div class="wb-card-body" style="padding:0;">
+        <div id="loadingMsg" style="text-align:center;padding:40px;color:var(--text-muted);">
+            <div class="scan-spinner" style="margin:0 auto 12px;width:28px;height:28px;"></div>
+            <div style="font-size:13px;">Loading…</div>
+        </div>
+        <div id="emptyMsg" class="empty-msg" style="display:none;">
+            <i class="bi bi-shield-check"></i>
+            <p>No dangling DNS records tracked yet.<br>Run the <strong>Dangling DNS</strong> scan profile against a target to populate this list.</p>
+        </div>
+        <div id="tableWrap" style="display:none; overflow-x:auto;">
+            <table class="dd-table" id="ddTable">
+                <thead>
+                    <tr>
+                        <th>Severity</th>
+                        <th>Domain</th>
+                        <th>Subdomain</th>
+                        <th>Type</th>
+                        <th>Target / IP</th>
+                        <th>Service</th>
+                        <th>First Detected</th>
+                        <th>Last Checked</th>
+                        <th>Status</th>
+                        <th>Notes</th>
+                    </tr>
+                </thead>
+                <tbody id="ddBody"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/search-sort.js') }}"></script>
+<script>
+let _allItems = [];
+
+function escHtml(s) {
+    return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function _fmtDate(iso) {
+    if (!iso) return '—';
+    try { return new Date(iso).toLocaleString(); } catch (e) { return iso; }
+}
+
+async function loadItems() {
+    document.getElementById('loadingMsg').style.display = '';
+    document.getElementById('tableWrap').style.display = 'none';
+    document.getElementById('emptyMsg').style.display = 'none';
+    try {
+        const res = await fetch('/api/dangling-dns');
+        const data = await res.json();
+        if (!data.success) { showError('Failed to load.'); return; }
+        _allItems = data.items || [];
+        renderSummary(_allItems);
+        filterTable();
+    } catch (e) {
+        showError('Error: ' + e.message);
+    } finally {
+        document.getElementById('loadingMsg').style.display = 'none';
+    }
+}
+
+function renderSummary(items) {
+    const open = items.filter(i => i.status === 'open');
+    document.getElementById('sumHigh').textContent   = open.filter(i => i.severity === 'high').length;
+    document.getElementById('sumMedium').textContent = open.filter(i => i.severity === 'medium').length;
+    document.getElementById('sumLow').textContent    = open.filter(i => i.severity === 'low').length;
+    document.getElementById('sumOpen').textContent   = open.length;
+    document.getElementById('sumTotal').textContent  = items.length;
+    document.getElementById('sumRow').style.display  = items.length ? 'flex' : 'none';
+}
+
+function filterTable() {
+    const q  = document.getElementById('searchInput').value.toLowerCase().trim();
+    const st = document.getElementById('statusFilter').value;
+    const sv = document.getElementById('severityFilter').value;
+    const filtered = _allItems.filter(i => {
+        const matchQ = !q || (i.subdomain||'').toLowerCase().includes(q) ||
+                       (i.matched_service||'').toLowerCase().includes(q) ||
+                       (i.domain||'').toLowerCase().includes(q);
+        const matchSt = !st || i.status === st;
+        const matchSv = !sv || i.severity === sv;
+        return matchQ && matchSt && matchSv;
+    });
+    renderTable(filtered);
+}
+
+function renderTable(items) {
+    const wrap  = document.getElementById('tableWrap');
+    const empty = document.getElementById('emptyMsg');
+    const body  = document.getElementById('ddBody');
+
+    if (!items.length) {
+        wrap.style.display = 'none';
+        empty.style.display = _allItems.length ? 'none' : '';
+        if (_allItems.length) { wrap.style.display = ''; body.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--text-muted);">No matches for this filter.</td></tr>'; }
+        return;
+    }
+    empty.style.display = 'none';
+    wrap.style.display = '';
+
+    body.innerHTML = items.map(i => {
+        const resolvers = (i.verified_resolvers || []).join(', ');
+        const tooltip = `Resolution: ${escHtml(i.resolution_status||'')}${resolvers ? ' | Verified via: ' + escHtml(resolvers) : ''}`;
+        return `<tr>
+            <td><span class="dd-sev dd-sev-${escHtml(i.severity)}" title="${tooltip}">${escHtml(i.severity)}</span></td>
+            <td><span class="dd-domain-chip">${escHtml(i.domain)}</span></td>
+            <td class="dd-mono">${escHtml(i.subdomain)}</td>
+            <td>${escHtml(i.record_type)}</td>
+            <td class="dd-mono" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escHtml(i.target_or_ip)}">${escHtml(i.target_or_ip)}</td>
+            <td>${escHtml(i.matched_service) || '<span style="color:var(--text-muted);">—</span>'}</td>
+            <td style="font-size:12px;color:var(--text-muted);white-space:nowrap;">${_fmtDate(i.first_detected_at)}</td>
+            <td style="font-size:12px;color:var(--text-muted);white-space:nowrap;">${_fmtDate(i.last_checked_at)}</td>
+            <td>
+                <select class="dd-status-sel ${escHtml(i.status)}" onchange="updateItem('${escHtml(i.domain)}','${escHtml(i.key)}',{status:this.value})">
+                    <option value="open" ${i.status==='open'?'selected':''}>Open</option>
+                    <option value="resolved" ${i.status==='resolved'?'selected':''}>Resolved</option>
+                    <option value="false_positive" ${i.status==='false_positive'?'selected':''}>False Positive</option>
+                </select>
+            </td>
+            <td>
+                <input class="dd-notes-input" type="text" value="${escHtml(i.notes)}" placeholder="Add a note…"
+                       onchange="updateItem('${escHtml(i.domain)}','${escHtml(i.key)}',{notes:this.value})">
+            </td>
+        </tr>`;
+    }).join('');
+
+    if (window.wbInitTableSearchSort && !window.__wbDdTableInit) {
+        window.__wbDdTableInit = true;
+        wbInitTableSearchSort('ddTable', null, { pageSize: 10 });
+    } else if (window.wbRefreshPagination) {
+        wbRefreshPagination('ddTable');
+    }
+}
+
+async function updateItem(domain, key, patch) {
+    try {
+        const body = Object.assign({ domain, key }, patch);
+        const res = await fetch('/api/dangling-dns/update', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        });
+        const data = await res.json();
+        if (!data.success) { showToast && showToast(data.error || 'Update failed', 'error'); return; }
+        const item = _allItems.find(i => i.domain === domain && i.key === key);
+        if (item) Object.assign(item, patch);
+        renderSummary(_allItems);
+    } catch (e) {
+        showToast && showToast('Request failed: ' + e.message, 'error');
+    }
+}
+
+function showError(msg) {
+    document.getElementById('emptyMsg').style.display = '';
+    document.getElementById('emptyMsg').innerHTML = `<i class="bi bi-exclamation-triangle"></i><p>${escHtml(msg)}</p>`;
+}
+
+loadItems();
+</script>
+{% endblock %}

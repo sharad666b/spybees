@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Asset Inventory — Spybees{% endblock %}
+{% block title %}Asset Inventory — SpyBees{% endblock %}
 {% block topbar_icon %}hdd-network-fill{% endblock %}
 {% block topbar_title %}Asset Inventory{% endblock %}
 
@@ -113,7 +113,7 @@
                         <th>Open Findings</th>
                         <th>Scans</th>
                         <th>Last Scan</th>
-                        <th>Actions</th>
+                        <th data-no-sort>Actions</th>
                     </tr>
                 </thead>
                 <tbody id="assetBody">
@@ -128,7 +128,9 @@
 {% endblock %}
 
 {% block extra_js %}
+<script src="{{ url_for('static', filename='js/search-sort.js') }}"></script>
 <script>
+if (window.wbInitTableSearchSort) wbInitTableSearchSort('assetTable', 'searchDomain', { pageSize: 10 });
 let _assets = [];
 
 function _riskColor(score) {
@@ -212,14 +214,11 @@ function renderAssets(assets) {
             </td>
         </tr>`;
     }).join('');
+    if (window.wbRefreshPagination) wbRefreshPagination('assetTable');
 }
 
 function filterTable() {
-    const q = document.getElementById('searchDomain').value.trim().toLowerCase();
-    document.querySelectorAll('#assetBody tr[data-domain]').forEach(row => {
-        const domain = row.dataset.domain.toLowerCase();
-        row.style.display = (!q || domain.includes(q)) ? '' : 'none';
-    });
+    if (window.wbRefreshPagination) wbRefreshPagination('assetTable');
 }
 
 function showError(msg) {

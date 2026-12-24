@@ -1,12 +1,13 @@
 {% extends "base.html" %}
 
-{% block title %}Visualizations — Spybees{% endblock %}
+{% block title %}Visualizations — SpyBees{% endblock %}
 {% block topbar_icon %}bar-chart-line-fill{% endblock %}
 {% block topbar_title %}Visualizations{% endblock %}
 
 {% block extra_css %}
 <!-- Chart.js -->
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="{{ url_for('static', filename='js/search-sort.js') }}"></script>
 <style>
     .viz-filter-bar {
         background: #fff;
@@ -114,6 +115,14 @@
         <option value="">All Reports</option>
     </select>
 
+    <label>Audit Profile</label>
+    <select id="profileSelect" onchange="applyFilters()">
+        <option value="">All Periods</option>
+        {% for p in audit_profiles %}
+        <option value="{{ p.id }}">{{ p.label }}</option>
+        {% endfor %}
+    </select>
+
     <div class="export-group">
         <button class="btn-wb btn-wb-sm btn-wb-outline" onclick="exportReport('csv')"><i class="bi bi-filetype-csv"></i> CSV</button>
         <button class="btn-wb btn-wb-sm btn-wb-outline" onclick="exportReport('json')"><i class="bi bi-filetype-json"></i> JSON</button>
@@ -183,7 +192,7 @@
         <span id="rptCount" style="font-size:12px;color:var(--text-muted);">Loading...</span>
     </div>
     <div style="overflow-x:auto;">
-        <table class="wb-table">
+        <table class="wb-table" id="reportsSummaryTable">
             <thead>
                 <tr>
                     <th>Report</th>
@@ -239,23 +248,34 @@ const SEV_COLORS = {
 };
 
 // ─── Bootstrap ──────────────────────────────────────────────────────────────
-document.addEventListener('DOMContentLoaded', loadVizData);
+document.addEventListener('DOMContentLoaded', () => {
+    // Preselect audit profile from URL (e.g. linked from Profile Management)
+    const preselect = new URLSearchParams(window.location.search).get('audit_profile_id');
+    if (preselect) {
+        const sel = document.getElementById('profileSelect');
+        if ([...sel.options].some(o => o.value === preselect)) sel.value = preselect;
+    }
+    loadVizData();
+});
 
 async function loadVizData() {
     try {
-        const domain = document.getElementById('domainSelect').value;
-        const url    = '/api/visualizations' + (domain ? `?domain=${encodeURIComponent(domain)}` : '');
-        const resp   = await fetch(url);
-        _allData     = await resp.json();
+        const domain    = document.getElementById('domainSelect').value;
+        const profileId = document.getElementById('profileSelect').value;
+        const params = new URLSearchParams();
+        if (domain)    params.set('domain', domain);
+        if (profileId) params.set('audit_profile_id', profileId);
+        const url  = '/api/visualizations' + (params.toString() ? '?' + params.toString() : '');
+        const resp = await fetch(url);
+        _allData   = await resp.json();
 
-        // Populate domain select (only on first load)
+        // Rebuild domain select — the option list is scoped to the selected
+        // audit profile, so it must refresh whenever the profile changes too.
         const ds = document.getElementById('domainSelect');
-        if (ds.options.length <= 1 && _allData.domains) {
-            _allData.domains.forEach(d => {
-                const opt = new Option(d, d);
-                ds.appendChild(opt);
-            });
-        }
+        const prevDomain = ds.value;
+        while (ds.options.length > 1) ds.remove(1);
+        (_allData.domains || []).forEach(d => ds.appendChild(new Option(d, d)));
+        if (prevDomain && (_allData.domains || []).includes(prevDomain)) ds.value = prevDomain;
 
         // Populate report select
         const rs = document.getElementById('reportSelect');
@@ -440,6 +460,12 @@ function updateReportsTable() {
             </td>
         </tr>`;
     }).join('');
+    if (window.wbInitTableSearchSort && !window.__wbReportsTableInit) {
+        window.__wbReportsTableInit = true;
+        wbInitTableSearchSort('reportsSummaryTable', null, { pageSize: 10 });
+    } else if (window.wbRefreshPagination) {
+        wbRefreshPagination('reportsSummaryTable');
+    }
 }
 
 // ─── Findings panel ──────────────────────────────────────────────────────────

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}New Scan — Spybees{% endblock %}
+{% block title %}New Scan — SpyBees{% endblock %}
 {% block topbar_icon %}plus-circle-fill{% endblock %}
 {% block topbar_title %}New Security Scan{% endblock %}
 
@@ -316,6 +316,29 @@
                         </div>
                     </div>
 
+                </div>
+            </div>
+
+            <!-- Audit Profile (Q1/Q2/… grouping) -->
+            <div class="wb-card mb-4">
+                <div class="wb-card-header" style="display:flex;align-items:center;justify-content:space-between;">
+                    <h5><i class="bi bi-collection-fill"></i> Audit Period</h5>
+                    <a href="/profiles" style="font-size:11px;color:var(--accent);">
+                        <i class="bi bi-gear"></i> Manage Profiles
+                    </a>
+                </div>
+                <div class="wb-card-body">
+                    <label for="auditProfileSelect" class="form-label fw-semibold" style="font-size:13px;">
+                        Tag this scan to a quarter
+                    </label>
+                    <select id="auditProfileSelect" class="form-control"
+                            style="border-color:var(--border-color);font-size:14px;">
+                        <option value="">Loading…</option>
+                    </select>
+                    <div class="form-text mt-1">
+                        Keeps this scan's results grouped by audit period, so exports and dashboards never mix quarters.
+                        No open profiles? <a href="/profiles">Create one first</a>.
+                    </div>
                 </div>
             </div>
 
@@ -1107,6 +1130,10 @@
                 <a href="/" class="btn-wb btn-wb-outline btn-wb-sm" style="color:rgba(255,255,255,.7);border-color:rgba(255,255,255,.2);">
                     <i class="bi bi-speedometer2"></i> Dashboard
                 </a>
+                <a id="modalProfileMgmtBtn" href="/profiles" class="btn-wb btn-wb-outline btn-wb-sm"
+                   style="display:none;color:rgba(255,255,255,.7);border-color:rgba(255,255,255,.2);">
+                    <i class="bi bi-collection-fill"></i> Profile Management
+                </a>
                 <a id="modalReportBtn" href="#" class="btn-wb btn-wb-sm" target="_blank"
                    style="display:none;">
                     <i class="bi bi-file-earmark-richtext"></i> View Report
@@ -1128,6 +1155,41 @@
 {% block extra_js %}
 <script>
 let currentScanId = null;
+
+// ── Audit Profile selector (Q1/Q2/… grouping) ───────────────────
+function getSelectedAuditProfileId() {
+    const sel = document.getElementById('auditProfileSelect');
+    return (sel && sel.value) ? sel.value : null;
+}
+
+async function loadAuditProfiles() {
+    const sel = document.getElementById('auditProfileSelect');
+    if (!sel) return;
+    try {
+        const res  = await fetch('/api/audit-profiles');
+        const data = await res.json();
+        const profiles = (data.profiles || []).slice().sort((a, b) => b.start_date.localeCompare(a.start_date));
+        const today = new Date().toISOString().slice(0, 10);
+
+        const urlParams   = new URLSearchParams(window.location.search);
+        const preselectId = urlParams.get('audit_profile_id');
+
+        const openInRange = profiles.find(p => p.status === 'open' && p.start_date <= today && today <= p.end_date);
+        const defaultId   = preselectId || (openInRange ? openInRange.id : '');
+
+        sel.innerHTML = '<option value="">— No audit profile (uncategorised) —</option>' +
+            profiles.map(p => {
+                const isCurrent = p.status === 'open' && p.start_date <= today && today <= p.end_date;
+                return `<option value="${p.id}">${escHtml(p.label)} (${p.start_date} → ${p.end_date})${isCurrent ? ' · current' : ''}${p.status === 'closed' ? ' · closed' : ''}</option>`;
+            }).join('');
+
+        if (defaultId) sel.value = defaultId;
+    } catch (e) {
+        sel.innerHTML = '<option value="">— No audit profile (uncategorised) —</option>';
+    }
+}
+
+document.addEventListener('DOMContentLoaded', loadAuditProfiles);
 
 // ── IDOR Mode ──────────────────────────────────────────────────
 const IDOR_MODE_HELP = {
@@ -1982,6 +2044,7 @@ document.getElementById('scanForm').addEventListener('submit', async (e) => {
                 owasp_categories: (fd.get('profile') === 'owasp') ? getSelectedOwaspCategories() : [],
                 owasp_payloads:   getOwaspPayloads(),
                 auto_pentest:     document.getElementById('auto_pentest')?.checked || false,
+                audit_profile_id: getSelectedAuditProfileId(),
             };
             // Temporarily inject expanded IPs into _bulkTargets and run as bulk
             const _savedBulkTargets = _bulkTargets;
@@ -2026,6 +2089,7 @@ document.getElementById('scanForm').addEventListener('submit', async (e) => {
             owasp_categories: (fd.get('profile') === 'owasp') ? getSelectedOwaspCategories() : [],
             owasp_payloads:   getOwaspPayloads(),
             auto_pentest:     document.getElementById('auto_pentest')?.checked || false,
+            audit_profile_id: getSelectedAuditProfileId(),
         };
         await runBulkScans(fd.get('profile'), selectedModules, extraPayload);
         return;
@@ -2051,6 +2115,8 @@ document.getElementById('scanForm').addEventListener('submit', async (e) => {
         owasp_payloads:    getOwaspPayloads(),
         // Auto pentest: Phase 3 exploitation engine
         auto_pentest:      document.getElementById('auto_pentest')?.checked || false,
+        // Audit profile (Q1/Q2/…) this scan should be tagged with
+        audit_profile_id:  getSelectedAuditProfileId(),
     };
 
     try {
@@ -2063,7 +2129,7 @@ document.getElementById('scanForm').addEventListener('submit', async (e) => {
 
         if (data.success) {
             currentScanId = data.scan_id;
-            openProgressModal(payload.target, payload.profile, data.scan_id);
+            openProgressModal(payload.target, payload.profile, data.scan_id, payload.audit_profile_id);
             subscribeToScan(data.scan_id);
         } else {
             alert('Error: ' + data.error);
@@ -2074,7 +2140,7 @@ document.getElementById('scanForm').addEventListener('submit', async (e) => {
 });
 
 // ── Open progress modal ───────────────────────────────────────
-function openProgressModal(target, profile, scanId) {
+function openProgressModal(target, profile, scanId, auditProfileId) {
     document.getElementById('modalTarget').textContent  = target;
     document.getElementById('modalProfile').textContent = profile.toUpperCase();
     document.getElementById('modalScanId').textContent  = scanId;
@@ -2090,6 +2156,13 @@ function openProgressModal(target, profile, scanId) {
     document.getElementById('modalStatusBadge').innerHTML = '<i class="bi bi-hourglass-split"></i> Running';
     document.getElementById('modalReportBtn').style.display = 'none';
     document.getElementById('modalIPRangeCsvBtn').style.display = 'none';
+    const pmBtn = document.getElementById('modalProfileMgmtBtn');
+    if (auditProfileId) {
+        pmBtn.href = '/profiles';
+        pmBtn.style.display = '';
+    } else {
+        pmBtn.style.display = 'none';
+    }
     new bootstrap.Modal(document.getElementById('scanProgressModal')).show();
 }
 
@@ -2244,7 +2317,7 @@ function addModalFinding(f) {
 
     const icons = { critical:'exclamation-octagon-fill', high:'exclamation-triangle-fill', medium:'exclamation-circle-fill', low:'info-circle-fill', info:'info-circle' };
     const icon = icons[f.severity] || 'question-circle';
-    const desc = (f.description || '').substring(0, 160);
+    const desc = f.description || '';
 
     const item = document.createElement('div');
     item.className = 'finding-item ' + f.severity;
@@ -2253,7 +2326,7 @@ function addModalFinding(f) {
         <i class="finding-icon bi bi-${icon}"></i>
         <div>
             <div class="finding-title" style="color:#e8e8f0;">${escHtml(f.title)}</div>
-            <div class="finding-desc" style="color:rgba(255,255,255,.4);">${escHtml(desc)}${f.description && f.description.length > 160 ? '...' : ''}</div>
+            <div class="finding-desc" style="color:rgba(255,255,255,.4);">${escHtml(desc)}</div>
         </div>`;
     container.insertBefore(item, container.firstChild);
 }
@@ -2292,13 +2365,21 @@ let _activeBannerScanId = null;
         const res  = await fetch('/api/scans');
         const data = await res.json();
         if (!data.success) return;
-        const running = (data.active_scans || []).find(s => s.status === 'running');
+        // Only auto-resume single-target scans here — bulk-upload scans have
+        // their own dedicated queue view (serverQueueCard/fileQueuePanel) and
+        // popping this modal for one of potentially 100 concurrent targets
+        // would be more confusing than helpful.
+        const running = (data.active_scans || []).find(s => s.status === 'running' && !s.bulk_id);
         if (!running) return;
         _activeBannerScanId = running.id;
         const banner = document.getElementById('activeScanBanner');
         const info   = document.getElementById('activeScanInfo');
         if (banner) banner.style.display = 'flex';
         if (info)   info.textContent = running.target + '  |  Profile: ' + (running.profile || '').toUpperCase() + '  |  ' + (running.findings_count || 0) + ' findings so far';
+        // Auto-reopen the live progress view — a page refresh/return should never
+        // lose visibility into a scan that's still running server-side, and it
+        // never re-starts or stops the scan (this only reads existing state).
+        resumeActiveScan();
     } catch(e) {}
 })();
 
@@ -2311,7 +2392,7 @@ function resumeActiveScan() {
             if (!d.success) return;
             const s = d.scan;
             currentScanId = s.id;
-            openProgressModal(s.target, s.profile || 'custom', s.id);
+            openProgressModal(s.target, s.profile || 'custom', s.id, s.audit_profile_id);
             // Restore existing logs
             fetch('/api/scan/' + s.id + '/log').then(r=>r.json()).then(ld=>{
                 if (ld.success && ld.log) ld.log.forEach(l => addModalLog(l.level, l.message, l.time));

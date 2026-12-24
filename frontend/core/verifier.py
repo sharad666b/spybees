@@ -535,10 +535,9 @@ class ReVerifier:
         host   = host_m.group(1) if host_m else target.replace('https://', '').replace('http://', '').split('/')[0]
 
         try:
-            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            sock.settimeout(self.timeout)
-            result = sock.connect_ex((host, port))
-            sock.close()
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                sock.settimeout(self.timeout)
+                result = sock.connect_ex((host, port))
             if result == 0:
                 return {'verified': True,
                         'note': f'TCP port {port} on {host} is open'}

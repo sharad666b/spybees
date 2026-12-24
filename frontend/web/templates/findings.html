@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Findings — Spybees{% endblock %}
+{% block title %}Findings — SpyBees{% endblock %}
 {% block topbar_icon %}shield-exclamation{% endblock %}
 {% block topbar_title %}Global Vulnerability Findings{% endblock %}
 
@@ -674,6 +674,12 @@
         </select>
     </div>
     <div class="filter-group">
+        <label>Audit Profile</label>
+        <select id="fProfile">
+            <option value="">All Periods</option>
+        </select>
+    </div>
+    <div class="filter-group">
         <label>Min Confidence: <span id="fConfLabel">0</span></label>
         <input type="range" id="fConf" min="0" max="100" value="0" step="5"
                oninput="document.getElementById('fConfLabel').textContent=this.value"
@@ -777,8 +783,9 @@
             <div class="d-flex align-items-center gap-2">
                 <label style="font-size:12px;color:var(--text-muted);">Per page:</label>
                 <select class="per-page-sel" id="perPageSel" onchange="changePerPage(this.value)">
+                    <option value="10" selected>10</option>
                     <option value="25">25</option>
-                    <option value="50" selected>50</option>
+                    <option value="50">50</option>
                     <option value="100">100</option>
                     <option value="200">200</option>
                 </select>
@@ -798,7 +805,7 @@ let _selected     = new Set();
 let _sortCol      = 'severity';
 let _sortDir      = 'asc';
 let _page         = 1;
-let _perPage      = 50;
+let _perPage      = 10;
 
 // Severity sort order
 const SEV_ORD = { critical:0, high:1, medium:2, low:3, info:4 };
@@ -872,10 +879,12 @@ async function fetchFindings() {
     const status    = document.getElementById('fStatus').value;
     const valStatus = document.getElementById('fValStatus').value;
     const domain    = document.getElementById('fDomain').value.trim();
+    const profileId = document.getElementById('fProfile').value;
     const params    = new URLSearchParams();
-    if (sev)    params.set('severity', sev);
-    if (status) params.set('status', status);
-    if (domain) params.set('domain', domain);
+    if (sev)       params.set('severity', sev);
+    if (status)    params.set('status', status);
+    if (domain)    params.set('domain', domain);
+    if (profileId) params.set('audit_profile_id', profileId);
 
     // validation_status supports comma-separated multi-values (client filters)
     // send empty to get all, then filter locally so stats are always complete
@@ -891,6 +900,20 @@ async function fetchFindings() {
         applyLocalFilters();
         renderStats(_allFindings);
     } catch(e) { showError(e.message); }
+}
+
+// ── Populate audit-profile dropdown (once, on load) ─────────────
+async function _populateProfileFilter() {
+    const sel = document.getElementById('fProfile');
+    try {
+        const resp = await fetch('/api/audit-profiles');
+        const data = await resp.json();
+        const profiles = (data.profiles || []).slice().sort((a, b) => b.start_date.localeCompare(a.start_date));
+        sel.innerHTML = '<option value="">All Periods</option>' +
+            profiles.map(p => `<option value="${p.id}">${_esc(p.label)}</option>`).join('');
+        const preselect = new URLSearchParams(window.location.search).get('audit_profile_id');
+        if (preselect) sel.value = preselect;
+    } catch (e) { /* leave default */ }
 }
 
 // ── Populate module dropdown after data load ───────────────────
@@ -1389,7 +1412,7 @@ function applyFilters() {
 
 function resetFilters() {
     document.getElementById('fValStatus').value = 'true_positive,unverified';
-    ['fSev','fStatus','fModule'].forEach(id => document.getElementById(id).value = '');
+    ['fSev','fStatus','fModule','fProfile'].forEach(id => document.getElementById(id).value = '');
     ['fDomain','fSearch'].forEach(id => document.getElementById(id).value = '');
     const confEl = document.getElementById('fConf');
     if (confEl) { confEl.value = 0; document.getElementById('fConfLabel').textContent = '0'; }
@@ -1404,10 +1427,12 @@ function exportBurpXML() {
     const status    = document.getElementById('fStatus').value;
     const domain    = document.getElementById('fDomain').value.trim();
     const valStatus = document.getElementById('fValStatus').value;
+    const profileId = document.getElementById('fProfile').value;
     const params    = new URLSearchParams();
     if (sev)       params.set('severity', sev);
     if (status)    params.set('status', status);
     if (domain)    params.set('domain', domain);
+    if (profileId) params.set('audit_profile_id', profileId);
     // Send only single val_status values; multi-value is filtered client-side
     if (valStatus && !valStatus.includes(',')) params.set('validation_status', valStatus);
     showToast('Generating Burp XML…', 'info');
@@ -1485,6 +1510,6 @@ document.head.appendChild(style);
 
 // Default sort: severity ascending
 setSort('severity');
-fetchFindings();
+_populateProfileFilter().finally(fetchFindings);
 </script>
 {% endblock %}

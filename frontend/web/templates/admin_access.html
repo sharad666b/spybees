@@ -1,0 +1,412 @@
+{% extends "base.html" %}
+{% block title %}User Access — SpyBees{% endblock %}
+{% block topbar_icon %}people-fill{% endblock %}
+{% block topbar_title %}User & Role Management{% endblock %}
+
+{% block content %}
+<style>
+.aa-tabs { display: flex; gap: 4px; margin-bottom: 20px; border-bottom: 1px solid var(--border-color); }
+.aa-tab {
+    padding: 10px 18px; font-size: 13px; font-weight: 700; color: var(--text-muted);
+    cursor: pointer; border-bottom: 2px solid transparent; user-select: none;
+}
+.aa-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+.aa-pane { display: none; }
+.aa-pane.active { display: block; }
+.aa-badge {
+    display: inline-block; font-size: 10px; font-weight: 700; padding: 2px 9px;
+    border-radius: 20px; text-transform: uppercase; letter-spacing: .4px;
+}
+.aa-badge.admin  { background: rgba(124,58,237,.15); color: var(--accent); }
+.aa-badge.active { background: rgba(34,197,94,.15); color: #16a34a; }
+.aa-badge.inactive { background: rgba(107,114,128,.15); color: #6b7280; }
+.perm-matrix { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.perm-matrix th, .perm-matrix td { padding: 7px 10px; border-bottom: 1px solid var(--border-color); text-align: center; }
+.perm-matrix th:first-child, .perm-matrix td:first-child { text-align: left; }
+.perm-matrix th { font-size: 10.5px; text-transform: uppercase; letter-spacing: .4px; color: var(--text-muted); }
+.aa-modal-backdrop {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 2000;
+    align-items: flex-start; justify-content: center; overflow-y: auto; padding: 40px 16px;
+}
+.aa-modal {
+    background: var(--card-bg); border-radius: 14px; width: 560px; max-width: 100%;
+    padding: 22px 24px; box-shadow: 0 12px 40px rgba(0,0,0,.35);
+}
+.aa-modal h5 { font-weight: 800; margin-bottom: 16px; }
+.aa-modal .form-label { font-size: 12px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: .4px; }
+.aa-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.aa-err { color: #ef4444; font-size: 12px; margin-top: 8px; display: none; }
+.aa-profile-check { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 13px; }
+</style>
+
+<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
+    <div>
+        <h1 style="margin:0;font-size:1.6rem;font-weight:800;">
+            <i class="bi bi-people-fill" style="color:var(--accent);"></i> User & Role Management
+        </h1>
+        <p style="margin:4px 0 0;color:var(--text-muted);font-size:13px;">
+            Create roles with read / write / execute access per function, then assign users to them.
+        </p>
+    </div>
+</div>
+
+<div class="aa-tabs">
+    <div class="aa-tab active" data-tab="users" onclick="switchTab('users')">Users</div>
+    <div class="aa-tab" data-tab="roles" onclick="switchTab('roles')">Roles</div>
+</div>
+
+<!-- ── USERS ──────────────────────────────────────────────────────────── -->
+<div class="aa-pane active" id="pane-users">
+    <div style="margin-bottom:14px;">
+        <button class="btn-wb btn-wb-sm" onclick="openUserModal()"><i class="bi bi-person-plus-fill"></i> New User</button>
+    </div>
+    <div class="wb-card">
+        <table class="wb-table" id="usersTable">
+            <thead><tr><th>Username</th><th>Role</th><th>Status</th><th style="width:220px;">Actions</th></tr></thead>
+            <tbody id="usersTbody"></tbody>
+        </table>
+    </div>
+</div>
+
+<!-- ── ROLES ──────────────────────────────────────────────────────────── -->
+<div class="aa-pane" id="pane-roles">
+    <div style="margin-bottom:14px;">
+        <button class="btn-wb btn-wb-sm" onclick="openRoleModal()"><i class="bi bi-shield-plus"></i> New Role</button>
+    </div>
+    <div class="wb-card">
+        <table class="wb-table" id="rolesTable">
+            <thead><tr><th>Role</th><th>Type</th><th>Profile Access</th><th style="width:160px;">Actions</th></tr></thead>
+            <tbody id="rolesTbody"></tbody>
+        </table>
+    </div>
+</div>
+
+<!-- ── USER MODAL ─────────────────────────────────────────────────────── -->
+<div class="aa-modal-backdrop" id="userModalBackdrop">
+    <div class="aa-modal">
+        <h5 id="userModalTitle"><i class="bi bi-person-plus-fill"></i> New User</h5>
+        <input type="hidden" id="umUserId">
+        <div class="mb-3">
+            <label class="form-label">Username</label>
+            <input type="text" class="form-control" id="umUsername">
+        </div>
+        <div class="mb-3">
+            <label class="form-label" id="umPasswordLabel">Password</label>
+            <input type="password" class="form-control" id="umPassword" autocomplete="new-password">
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Role</label>
+            <select class="form-select" id="umRole"></select>
+        </div>
+        <div class="mb-3 form-check">
+            <input type="checkbox" class="form-check-input" id="umActive" checked>
+            <label class="form-check-label" for="umActive">Active</label>
+        </div>
+        <div class="aa-err" id="umError"></div>
+        <div class="aa-modal-actions">
+            <button class="btn-wb-outline btn-wb btn-wb-sm" onclick="closeUserModal()">Cancel</button>
+            <button class="btn-wb btn-wb-sm" onclick="saveUser()"><i class="bi bi-check-lg"></i> Save</button>
+        </div>
+    </div>
+</div>
+
+<!-- ── ROLE MODAL ─────────────────────────────────────────────────────── -->
+<div class="aa-modal-backdrop" id="roleModalBackdrop">
+    <div class="aa-modal" style="width:640px;">
+        <h5 id="roleModalTitle"><i class="bi bi-shield-plus"></i> New Role</h5>
+        <input type="hidden" id="rmRoleId">
+        <div class="mb-3">
+            <label class="form-label">Role Name</label>
+            <input type="text" class="form-control" id="rmName" placeholder="e.g. Scanner Operator, Read-Only Analyst">
+        </div>
+        <div class="mb-3 form-check">
+            <input type="checkbox" class="form-check-input" id="rmIsAdmin" onchange="toggleRoleAdminUI()">
+            <label class="form-check-label" for="rmIsAdmin"><strong>Full Administrator</strong> — all functions, all profiles, can manage users/roles</label>
+        </div>
+
+        <div id="rmNonAdminSection">
+            <label class="form-label" style="margin-top:6px;display:block;">Function Access</label>
+            <div style="max-height:260px;overflow-y:auto;border:1px solid var(--border-color);border-radius:8px;padding:4px 10px;">
+                <table class="perm-matrix">
+                    <thead><tr><th>Function</th><th>Read</th><th>Write</th><th>Execute (scan)</th></tr></thead>
+                    <tbody id="rmMatrixBody"></tbody>
+                </table>
+            </div>
+
+            <label class="form-label" style="margin-top:16px;display:block;">Profile Access</label>
+            <div class="form-check">
+                <input type="radio" class="form-check-input" name="rmProfileMode" id="rmProfileAll" value="all" checked onchange="toggleProfileList()">
+                <label class="form-check-label" for="rmProfileAll">All profiles</label>
+            </div>
+            <div class="form-check">
+                <input type="radio" class="form-check-input" name="rmProfileMode" id="rmProfileSpecific" value="specific" onchange="toggleProfileList()">
+                <label class="form-check-label" for="rmProfileSpecific">Specific profiles only</label>
+            </div>
+            <div id="rmProfileList" style="display:none;max-height:150px;overflow-y:auto;border:1px solid var(--border-color);border-radius:8px;padding:6px 10px;margin-top:6px;"></div>
+        </div>
+
+        <div class="aa-err" id="rmError"></div>
+        <div class="aa-modal-actions">
+            <button class="btn-wb-outline btn-wb btn-wb-sm" onclick="closeRoleModal()">Cancel</button>
+            <button class="btn-wb btn-wb-sm" onclick="saveRole()"><i class="bi bi-check-lg"></i> Save Role</button>
+        </div>
+    </div>
+</div>
+
+<script src="{{ url_for('static', filename='js/search-sort.js') }}"></script>
+<script>
+const FUNCTIONS = {{ functions|tojson }};   // [[key, label], ...]
+const LEVELS    = {{ levels|tojson }};      // ['read','write','execute']
+let ROLES = {{ roles|tojson }};
+let USERS = {{ users|tojson }};
+const PROFILES = {{ profiles|tojson }};     // [{id, label, ...}, ...]
+
+function escHtml(s) {
+    return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function switchTab(name) {
+    document.querySelectorAll('.aa-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+    document.querySelectorAll('.aa-pane').forEach(p => p.classList.toggle('active', p.id === 'pane-' + name));
+}
+
+function roleName(roleId) {
+    const r = ROLES.find(r => r.id === roleId);
+    return r ? r.name : roleId;
+}
+
+// ── Render ────────────────────────────────────────────────────────────
+function renderUsers() {
+    const tb = document.getElementById('usersTbody');
+    if (!USERS.length) { tb.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--text-muted);">No users yet.</td></tr>'; return; }
+    tb.innerHTML = USERS.map(u => `
+        <tr>
+            <td><i class="bi bi-person-circle"></i> ${escHtml(u.username)}</td>
+            <td>${escHtml(roleName(u.role_id))}</td>
+            <td><span class="aa-badge ${u.active ? 'active' : 'inactive'}">${u.active ? 'Active' : 'Disabled'}</span></td>
+            <td>
+                <button class="btn-wb-outline btn-wb btn-wb-sm" onclick="openUserModal('${u.id}')"><i class="bi bi-pencil"></i></button>
+                <button class="btn-wb-outline btn-wb btn-wb-sm" onclick="toggleUserActive('${u.id}', ${!u.active})">${u.active ? 'Disable' : 'Enable'}</button>
+                <button class="btn-wb-outline btn-wb btn-wb-sm" onclick="deleteUser('${u.id}', '${escHtml(u.username)}')" style="color:#ef4444;border-color:#ef4444;"><i class="bi bi-trash"></i></button>
+            </td>
+        </tr>`).join('');
+    if (window.wbInitTableSearchSort && !window.__wbUsersTableInit) {
+        window.__wbUsersTableInit = true;
+        wbInitTableSearchSort('usersTable', null, { pageSize: 10 });
+    } else if (window.wbRefreshPagination) {
+        wbRefreshPagination('usersTable');
+    }
+}
+
+function renderRoles() {
+    const tb = document.getElementById('rolesTbody');
+    tb.innerHTML = ROLES.map(r => {
+        const access = r.is_admin ? 'All' : ((r.profile_access || ['all']).includes('all') ? 'All' : `${(r.profile_access||[]).length} selected`);
+        const locked = r.id === 'admin';
+        return `
+        <tr>
+            <td>${escHtml(r.name)}</td>
+            <td>${r.is_admin ? '<span class="aa-badge admin">Administrator</span>' : 'Custom'}</td>
+            <td>${access}</td>
+            <td>
+                <button class="btn-wb-outline btn-wb btn-wb-sm" onclick="openRoleModal('${r.id}')" ${locked ? 'disabled' : ''}><i class="bi bi-pencil"></i></button>
+                <button class="btn-wb-outline btn-wb btn-wb-sm" onclick="deleteRole('${r.id}', '${escHtml(r.name)}')" style="color:#ef4444;border-color:#ef4444;" ${locked ? 'disabled' : ''}><i class="bi bi-trash"></i></button>
+            </td>
+        </tr>`;
+    }).join('');
+    if (window.wbInitTableSearchSort && !window.__wbRolesTableInit) {
+        window.__wbRolesTableInit = true;
+        wbInitTableSearchSort('rolesTable', null, { pageSize: 10 });
+    } else if (window.wbRefreshPagination) {
+        wbRefreshPagination('rolesTable');
+    }
+}
+
+async function refreshAll() {
+    const [rRes, uRes] = await Promise.all([fetch('/api/admin/roles'), fetch('/api/admin/users')]);
+    const rData = await rRes.json(), uData = await uRes.json();
+    if (rData.success) ROLES = rData.roles;
+    if (uData.success) USERS = uData.users;
+    renderUsers();
+    renderRoles();
+}
+
+// ── User modal ───────────────────────────────────────────────────────
+function openUserModal(userId) {
+    const editing = !!userId;
+    document.getElementById('umUserId').value = userId || '';
+    document.getElementById('umUsername').value = '';
+    document.getElementById('umUsername').disabled = false;
+    document.getElementById('umPassword').value = '';
+    document.getElementById('umActive').checked = true;
+    document.getElementById('umError').style.display = 'none';
+    document.getElementById('umRole').innerHTML = ROLES.map(r => `<option value="${r.id}">${escHtml(r.name)}</option>`).join('');
+
+    if (editing) {
+        const u = USERS.find(x => x.id === userId);
+        document.getElementById('userModalTitle').innerHTML = '<i class="bi bi-pencil"></i> Edit User';
+        document.getElementById('umUsername').value = u.username;
+        document.getElementById('umUsername').disabled = true;
+        document.getElementById('umRole').value = u.role_id;
+        document.getElementById('umActive').checked = u.active;
+        document.getElementById('umPasswordLabel').textContent = 'New Password (leave blank to keep current)';
+    } else {
+        document.getElementById('userModalTitle').innerHTML = '<i class="bi bi-person-plus-fill"></i> New User';
+        document.getElementById('umPasswordLabel').textContent = 'Password';
+    }
+    document.getElementById('userModalBackdrop').style.display = 'flex';
+}
+function closeUserModal() { document.getElementById('userModalBackdrop').style.display = 'none'; }
+
+async function saveUser() {
+    const userId = document.getElementById('umUserId').value;
+    const username = document.getElementById('umUsername').value.trim();
+    const password = document.getElementById('umPassword').value;
+    const role_id = document.getElementById('umRole').value;
+    const active = document.getElementById('umActive').checked;
+    const errEl = document.getElementById('umError');
+    errEl.style.display = 'none';
+
+    try {
+        let res;
+        if (userId) {
+            const body = { role_id, active };
+            if (password) body.password = password;
+            res = await fetch(`/api/admin/users/${userId}`, { method: 'PATCH', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+        } else {
+            if (!username || !password) { errEl.textContent = 'Username and password are required.'; errEl.style.display = 'block'; return; }
+            res = await fetch('/api/admin/users', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ username, password, role_id, active }) });
+        }
+        const data = await res.json();
+        if (!data.success) { errEl.textContent = data.error || 'Failed to save user'; errEl.style.display = 'block'; return; }
+        closeUserModal();
+        await refreshAll();
+        showToast('User saved', 'success');
+    } catch (e) { errEl.textContent = 'Request failed: ' + e.message; errEl.style.display = 'block'; }
+}
+
+async function toggleUserActive(userId, makeActive) {
+    const res = await fetch(`/api/admin/users/${userId}`, { method: 'PATCH', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ active: makeActive }) });
+    const data = await res.json();
+    if (!data.success) { showToast(data.error || 'Failed', 'error'); return; }
+    await refreshAll();
+}
+
+async function deleteUser(userId, username) {
+    if (!confirm(`Delete user "${username}"? This cannot be undone.`)) return;
+    const res = await fetch(`/api/admin/users/${userId}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (!data.success) { showToast(data.error || 'Failed', 'error'); return; }
+    await refreshAll();
+    showToast('User deleted', 'warning');
+}
+
+// ── Role modal ───────────────────────────────────────────────────────
+function buildMatrixRows(permissions) {
+    permissions = permissions || {};
+    return FUNCTIONS.map(([key, label]) => `
+        <tr>
+            <td>${escHtml(label)}</td>
+            ${LEVELS.map(lvl => `<td><input type="checkbox" data-func="${key}" data-level="${lvl}" ${permissions[key] && permissions[key][lvl] ? 'checked' : ''}></td>`).join('')}
+        </tr>`).join('');
+}
+
+function buildProfileChecks(selected) {
+    selected = selected || [];
+    if (!PROFILES.length) return '<div style="color:var(--text-muted);font-size:12px;">No audit profiles exist yet.</div>';
+    return PROFILES.map(p => `
+        <div class="aa-profile-check">
+            <input type="checkbox" class="rm-profile-cb" value="${escHtml(p.id)}" ${selected.includes(p.id) ? 'checked' : ''}>
+            <span>${escHtml(p.label)}</span>
+        </div>`).join('');
+}
+
+function toggleRoleAdminUI() {
+    document.getElementById('rmNonAdminSection').style.display = document.getElementById('rmIsAdmin').checked ? 'none' : 'block';
+}
+
+function toggleProfileList() {
+    document.getElementById('rmProfileList').style.display = document.getElementById('rmProfileSpecific').checked ? 'block' : 'none';
+}
+
+function openRoleModal(roleId) {
+    const editing = !!roleId;
+    document.getElementById('rmRoleId').value = roleId || '';
+    document.getElementById('rmName').value = '';
+    document.getElementById('rmIsAdmin').checked = false;
+    document.getElementById('rmError').style.display = 'none';
+    document.getElementById('rmMatrixBody').innerHTML = buildMatrixRows({});
+    document.getElementById('rmProfileAll').checked = true;
+    document.getElementById('rmProfileList').innerHTML = buildProfileChecks([]);
+    toggleRoleAdminUI();
+    toggleProfileList();
+
+    if (editing) {
+        const r = ROLES.find(x => x.id === roleId);
+        document.getElementById('roleModalTitle').innerHTML = '<i class="bi bi-pencil"></i> Edit Role';
+        document.getElementById('rmName').value = r.name;
+        document.getElementById('rmIsAdmin').checked = !!r.is_admin;
+        document.getElementById('rmMatrixBody').innerHTML = buildMatrixRows(r.permissions);
+        const access = r.profile_access || ['all'];
+        const isAll = access.includes('all');
+        document.getElementById('rmProfileAll').checked = isAll;
+        document.getElementById('rmProfileSpecific').checked = !isAll;
+        document.getElementById('rmProfileList').innerHTML = buildProfileChecks(isAll ? [] : access);
+        toggleRoleAdminUI();
+        toggleProfileList();
+    } else {
+        document.getElementById('roleModalTitle').innerHTML = '<i class="bi bi-shield-plus"></i> New Role';
+    }
+    document.getElementById('roleModalBackdrop').style.display = 'flex';
+}
+function closeRoleModal() { document.getElementById('roleModalBackdrop').style.display = 'none'; }
+
+function collectPermissions() {
+    const perms = {};
+    document.querySelectorAll('#rmMatrixBody input[type=checkbox]').forEach(cb => {
+        const func = cb.dataset.func, level = cb.dataset.level;
+        if (!perms[func]) perms[func] = {};
+        perms[func][level] = cb.checked;
+    });
+    return perms;
+}
+
+async function saveRole() {
+    const roleId = document.getElementById('rmRoleId').value;
+    const name = document.getElementById('rmName').value.trim();
+    const is_admin = document.getElementById('rmIsAdmin').checked;
+    const errEl = document.getElementById('rmError');
+    errEl.style.display = 'none';
+    if (!name) { errEl.textContent = 'Role name is required.'; errEl.style.display = 'block'; return; }
+
+    let profile_access = ['all'];
+    if (!is_admin && document.getElementById('rmProfileSpecific').checked) {
+        profile_access = Array.from(document.querySelectorAll('.rm-profile-cb:checked')).map(cb => cb.value);
+    }
+    const body = { name, is_admin, permissions: is_admin ? {} : collectPermissions(), profile_access };
+
+    try {
+        const res = roleId
+            ? await fetch(`/api/admin/roles/${roleId}`, { method: 'PATCH', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) })
+            : await fetch('/api/admin/roles', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+        const data = await res.json();
+        if (!data.success) { errEl.textContent = data.error || 'Failed to save role'; errEl.style.display = 'block'; return; }
+        closeRoleModal();
+        await refreshAll();
+        showToast('Role saved', 'success');
+    } catch (e) { errEl.textContent = 'Request failed: ' + e.message; errEl.style.display = 'block'; }
+}
+
+async function deleteRole(roleId, name) {
+    if (!confirm(`Delete role "${name}"?`)) return;
+    const res = await fetch(`/api/admin/roles/${roleId}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (!data.success) { showToast(data.error || 'Failed', 'error'); return; }
+    await refreshAll();
+    showToast('Role deleted', 'warning');
+}
+
+renderUsers();
+renderRoles();
+</script>
+{% endblock %}

@@ -2,6 +2,8 @@
 Spybees Web Dashboard
 Flask-based web interface for Spybees security scanner
 """
+import eventlet
+eventlet.monkey_patch()
 import os
 import sys
 import csv
@@ -77,12 +79,23 @@ from core.logger import WebBoxLogger
 from core.orchestrator import ScanOrchestrator
 from core.report_generator import ReportGenerator
 from core import utils
+import auth
 
 app = Flask(__name__)
 app.config['SECRET_KEY'] = 'webbox-secret-key-change-in-production'
 app.config['UPLOAD_FOLDER'] = 'uploads'
-socketio = SocketIO(app, cors_allowed_origins="*", async_mode='threading')
+socketio = SocketIO(app, cors_allowed_origins="*", async_mode="eventlet")
+auth.init_auth(app)
 
+
+# === bughunter_addon begin (auto-inserted; safe to remove with the add-on) ===
+try:
+    from bughunter_addon.web import register_bughunter
+    register_bughunter(app)
+except Exception as _bh_err:
+    import sys as _bh_sys
+    print(f"[bughunter] add-on NOT loaded: {_bh_err}", file=_bh_sys.stderr)
+# === bughunter_addon end ===
 # Add custom Jinja2 filters
 @app.template_filter('basename')
 def basename_filter(path):
@@ -308,6 +321,13 @@ def start_scan():
             'auto_pentest':     data.get('auto_pentest', False),
         }
 
+        # Audit profile (Q1/Q2/…) this scan belongs to — explicit choice from the
+        # scan form, falling back to whichever profile is currently open for today.
+        _requested_profile_id = (data.get('audit_profile_id') or '').strip() or None
+        _ap = _get_audit_profile(_requested_profile_id) if _requested_profile_id else _default_audit_profile()
+        audit_profile_id    = _ap['id']    if _ap else None
+        audit_profile_label = _ap['label'] if _ap else None
+
         # ── IP range / CIDR / wildcard / single-IP handling ──────────────────
         if target and utils.is_ip_range(target):
             # Normalise wildcard (192.168.0.*) → CIDR (192.168.0.0/24)
@@ -329,6 +349,7 @@ def start_scan():
                     'findings_count': 0, 'modules': modules if modules else None,
                     'findings': [], 'log': [],
                     'idor_mode': idor_config.get('idor_mode', 'passive'),
+                    'audit_profile_id': audit_profile_id, 'audit_profile_label': audit_profile_label,
                 }
                 active_scans[scan_id] = scan_info
                 scan_history.append(scan_info)
@@ -360,6 +381,7 @@ def start_scan():
                 'started': datetime.now().isoformat(),
                 'original_filename': target,
                 'queue_items': queue_items, 'batch_size': 10,
+                'audit_profile_id': audit_profile_id, 'audit_profile_label': audit_profile_label,
             }
             file_upload_history.append({
                 'filename': target, 'upload_time': datetime.now().isoformat(),
@@ -395,6 +417,8 @@ def start_scan():
             'findings': [],
             'log': [],
             'idor_mode': idor_config.get('idor_mode', 'passive'),
+            'audit_profile_id': audit_profile_id,
+            'audit_profile_label': audit_profile_label,
         }
 
         active_scans[scan_id] = scan_info
@@ -456,6 +480,18 @@ def run_scan_background(scan_id, target, profile, modules, idor_config=None, sto
                 f for f in all_findings
                 if f.get('validation_status', 'unverified') != 'false_positive'
             ]
+
+            # Tag this report with its audit profile (Q1/Q2/…) and, if part of a
+            # bulk upload, the source filename — so quarter/domain/file exports
+            # never mix results across audit periods.
+            _scan_meta = active_scans.get(scan_id, {})
+            if _scan_meta.get('audit_profile_id'):
+                report_results['audit_profile_id']    = _scan_meta.get('audit_profile_id')
+                report_results['audit_profile_label'] = _scan_meta.get('audit_profile_label')
+            if _scan_meta.get('bulk_id'):
+                report_results['bulk_id'] = _scan_meta.get('bulk_id')
+                report_results['original_filename'] = bulk_jobs.get(
+                    _scan_meta['bulk_id'], {}).get('original_filename', '')
 
             try:
                 html_report = report_gen.generate_html_report(report_results)
@@ -669,6 +705,8 @@ def _start_bulk_job(bulk_id):
     batch_size  = job['batch_size']          # e.g. 100
     stop_evt    = stop_events[bulk_id]
     total       = len(targets)
+    audit_profile_id    = job.get('audit_profile_id')
+    audit_profile_label = job.get('audit_profile_label')
 
     # Guard: skip zero-target jobs immediately
     if total == 0:
@@ -721,6 +759,8 @@ def _start_bulk_job(bulk_id):
                 'findings': [], 'log': [],
                 'idor_mode': idor_config.get('idor_mode', 'passive'),
                 'bulk_id': b_id,
+                'audit_profile_id': audit_profile_id,
+                'audit_profile_label': audit_profile_label,
             }
             active_scans[scan_id] = scan_info
             scan_history.append(scan_info)
@@ -942,6 +982,12 @@ def start_bulk_scan():
             'auto_pentest':     data.get('auto_pentest', False),
         }
 
+        # Audit profile (Q1/Q2/…) this whole file/batch belongs to.
+        _requested_profile_id = (data.get('audit_profile_id') or '').strip() or None
+        _ap = _get_audit_profile(_requested_profile_id) if _requested_profile_id else _default_audit_profile()
+        audit_profile_id    = _ap['id']    if _ap else None
+        audit_profile_label = _ap['label'] if _ap else None
+
         if not targets:
             return jsonify({'success': False, 'error': 'No targets provided'}), 400
 
@@ -997,6 +1043,8 @@ def start_bulk_scan():
             'original_filename': original_filename,
             'queue_items':       queue_items,
             'batch_size':        batch_size,
+            'audit_profile_id':    audit_profile_id,
+            'audit_profile_label': audit_profile_label,
         }
 
         # Track in file upload history
@@ -1010,6 +1058,8 @@ def start_bulk_scan():
             'start_time':    _start_iso,
             'end_time':      None,
             'duration':      None,
+            'audit_profile_id':    audit_profile_id,
+            'audit_profile_label': audit_profile_label,
         }
         file_upload_history.append(fh_entry)
 
@@ -1602,20 +1652,29 @@ def _extract_domain(target):
 
 @app.route('/visualizations')
 def visualizations():
-    return render_template('visualizations.html')
+    return render_template('visualizations.html', audit_profiles=_load_audit_profiles())
 
 
 @app.route('/api/visualizations')
 def api_visualizations():
-    """Return aggregated stats across all reports, optionally filtered by domain."""
+    """Return aggregated stats across all reports, optionally filtered by domain
+    and/or audit profile (Q1/Q2/…) — so a profile's dashboard never mixes other
+    quarters' data in."""
     domain_filter = request.args.get('domain', '').strip()
-    reports = _load_all_reports()
+    profile_filter = request.args.get('audit_profile_id', '').strip()
+    all_reports = _load_all_reports()
+
+    def _matches(rpt):
+        if domain_filter and _extract_domain(rpt.get('target', '')) != domain_filter:
+            return False
+        if profile_filter and rpt.get('audit_profile_id') != profile_filter:
+            return False
+        return True
+
+    reports = [r for r in all_reports if _matches(r)]
 
     result = []
     for rpt in reports:
-        domain = _extract_domain(rpt.get('target', ''))
-        if domain_filter and domain != domain_filter:
-            continue
         findings = rpt.get('findings', [])
         counts = _severity_counts(findings)
         # module breakdown
@@ -1626,8 +1685,10 @@ def api_visualizations():
         result.append({
             'name': rpt['_name'],
             'target': rpt.get('target', ''),
-            'domain': domain,
+            'domain': _extract_domain(rpt.get('target', '')),
             'profile': rpt.get('profile', ''),
+            'audit_profile_id': rpt.get('audit_profile_id', ''),
+            'audit_profile_label': rpt.get('audit_profile_label', ''),
             'start_time': rpt.get('start_time', ''),
             'duration': rpt.get('duration', 0),
             'findings_count': len(findings),
@@ -1636,14 +1697,12 @@ def api_visualizations():
             'risk_score': _risk_score(counts),
         })
 
-    # Aggregate totals
-    all_findings_flat = []
-    for rpt in ([r for r in _load_all_reports()
-                 if not domain_filter or _extract_domain(r.get('target','')) == domain_filter]):
-        all_findings_flat.extend(rpt.get('findings', []))
-
+    # Aggregate totals (same filtered set)
+    all_findings_flat = [f for rpt in reports for f in rpt.get('findings', [])]
     totals = _severity_counts(all_findings_flat)
-    domains = sorted({_extract_domain(r.get('target','')) for r in _load_all_reports() if r.get('target')})
+    # Domain dropdown scoped to the profile (if any) but not to the domain filter itself
+    domain_scope = [r for r in all_reports if not profile_filter or r.get('audit_profile_id') == profile_filter]
+    domains = sorted({_extract_domain(r.get('target','')) for r in domain_scope if r.get('target')})
 
     return jsonify({
         'success': True,
@@ -2352,6 +2411,45 @@ _SCAN_LOGS_DIR = os.path.join(_BASE_DIR, 'scan_logs')
 _WEBHOOKS_FILE  = os.path.join(_SCAN_LOGS_DIR, 'webhooks.json')
 _SCHEDULES_FILE = os.path.join(_SCAN_LOGS_DIR, 'schedules.json')
 _BULK_JOBS_FILE = os.path.join(_SCAN_LOGS_DIR, 'bulk_jobs.json')
+_AUDIT_PROFILES_FILE = os.path.join(_SCAN_LOGS_DIR, 'audit_profiles.json')
+
+
+# ---------------------------------------------------------------------------
+# Audit Profile helpers (Q1/Q2/Q3/Q4-style scan grouping)
+# ---------------------------------------------------------------------------
+
+def _load_audit_profiles() -> list:
+    if not os.path.isfile(_AUDIT_PROFILES_FILE):
+        return []
+    try:
+        with open(_AUDIT_PROFILES_FILE) as f:
+            return json.load(f)
+    except Exception:
+        return []
+
+
+def _save_audit_profiles(profiles: list):
+    os.makedirs(_SCAN_LOGS_DIR, exist_ok=True)
+    with open(_AUDIT_PROFILES_FILE, 'w') as f:
+        json.dump(profiles, f, indent=2)
+
+
+def _get_audit_profile(profile_id):
+    if not profile_id:
+        return None
+    return next((p for p in _load_audit_profiles() if p['id'] == profile_id), None)
+
+
+def _default_audit_profile():
+    """Whichever OPEN profile's date range contains today, if unambiguous."""
+    today = datetime.now().strftime('%Y-%m-%d')
+    profiles = _load_audit_profiles()
+    in_range = [p for p in profiles
+                if p.get('status') == 'open' and p.get('start_date', '') <= today <= p.get('end_date', '')]
+    if len(in_range) == 1:
+        return in_range[0]
+    open_profiles = [p for p in profiles if p.get('status') == 'open']
+    return open_profiles[0] if len(open_profiles) == 1 else None
 
 
 def _load_webhooks() -> list:
@@ -2588,6 +2686,7 @@ def api_all_findings():
     val_status_filter = request.args.get('validation_status', '').strip().lower()
     domain_filter     = request.args.get('domain', '').strip().lower()
     module_filter     = request.args.get('module', '').strip().lower()
+    profile_filter    = request.args.get('audit_profile_id', '').strip()
 
     reports = _load_all_reports()
     all_findings = []
@@ -2595,12 +2694,17 @@ def api_all_findings():
         domain = _extract_domain(rpt.get('target', ''))
         if domain_filter and domain_filter not in domain.lower():
             continue
+        if profile_filter and rpt.get('audit_profile_id') != profile_filter:
+            continue
         for idx, f in enumerate(rpt.get('findings', [])):
             entry = dict(f)
             entry['scan_id']     = rpt.get('_name', '')
             entry['target']      = rpt.get('target', '')
             entry['domain']      = domain
             entry['finding_idx'] = idx
+            entry['audit_profile_id']    = rpt.get('audit_profile_id', '')
+            entry['audit_profile_label'] = rpt.get('audit_profile_label', '')
+            entry['original_filename']   = rpt.get('original_filename', '')
             entry.setdefault('status', 'open')
             entry.setdefault('validation_status', 'unverified')
             entry.setdefault('confidence_score', None)
@@ -2635,12 +2739,15 @@ def export_findings_burp_xml():
     status_filter     = request.args.get('status', '').strip().lower()
     domain_filter     = request.args.get('domain', '').strip().lower()
     val_filter        = request.args.get('validation_status', '').strip().lower()
+    profile_filter    = request.args.get('audit_profile_id', '').strip()
 
     reports = _load_all_reports()
     findings = []
     for rpt in reports:
         domain = _extract_domain(rpt.get('target', ''))
         if domain_filter and domain_filter not in domain.lower():
+            continue
+        if profile_filter and rpt.get('audit_profile_id') != profile_filter:
             continue
         for idx, f in enumerate(rpt.get('findings', [])):
             entry = dict(f)
@@ -2990,11 +3097,19 @@ def _clean_finding_description(finding):
     return desc
 
 
-def _all_reports_findings(targets_filter=None):
+def _all_reports_findings(targets_filter=None, audit_profile_id=None):
     """Yield (target, scan_date, scan_time, finding) for every finding across all reports.
 
-    targets_filter: optional set of normalised host strings to restrict results to.
-                    Compared against the 'target' field in each report.json.
+    targets_filter:    optional set of normalised host strings to restrict results to.
+                        Compared against the 'target' field in each report.json.
+    audit_profile_id:  optional — restrict to reports tagged with this audit profile
+                        (e.g. "Q1_2026"). Reports scanned before profiles existed, or
+                        without a profile selected, are excluded when this is set.
+
+    Each yielded `finding` dict additionally carries (when known) the underlying
+    report's audit-profile / bulk-upload metadata under '_audit_profile_id',
+    '_audit_profile_label', '_bulk_id', '_original_filename' — used by profile-aware
+    exports and summaries without having to change this function's return shape.
     """
     base = Path(__file__).parent.parent / 'reports'
     if not base.exists():
@@ -3020,6 +3135,8 @@ def _all_reports_findings(targets_filter=None):
             target = data.get('target', entry.name)
             if norm_filter and _norm(target) not in norm_filter:
                 continue
+            if audit_profile_id and data.get('audit_profile_id') != audit_profile_id:
+                continue
             # Parse date/time from folder name: host_YYYYMMDD_HHMMSS
             parts = entry.name.rsplit('_', 2)
             if len(parts) == 3:
@@ -3028,7 +3145,15 @@ def _all_reports_findings(targets_filter=None):
                 scan_time = f"{raw_time[:2]}:{raw_time[2:4]}:{raw_time[4:]}"
             else:
                 scan_date = scan_time = ''
+            _rpt_profile_id    = data.get('audit_profile_id')
+            _rpt_profile_label = data.get('audit_profile_label')
+            _rpt_bulk_id        = data.get('bulk_id')
+            _rpt_original_file  = data.get('original_filename')
             for finding in data.get('findings', []):
+                finding['_audit_profile_id']    = _rpt_profile_id
+                finding['_audit_profile_label'] = _rpt_profile_label
+                finding['_bulk_id']              = _rpt_bulk_id
+                finding['_original_filename']    = _rpt_original_file
                 yield target, scan_date, scan_time, finding
         except Exception:
             continue
@@ -3058,24 +3183,27 @@ def tool_export_page():
     return render_template('tool_export.html',
                            tools=sorted(modules_seen),
                            total_findings=total_findings,
-                           total_targets=len(targets_seen))
+                           total_targets=len(targets_seen),
+                           audit_profiles=_load_audit_profiles())
 
 
 @app.route('/api/export/tools')
 def api_export_tools():
     """Return list of available tools/modules with finding counts.
 
-    Optional ?bulk_id= — limit to one bulk job's scans.
+    Optional ?bulk_id=            — limit to one bulk job's scans.
+    Optional ?audit_profile_id=   — limit to one audit-profile's (Q1/Q2/…) scans.
     """
     from collections import Counter
-    bulk_id = request.args.get('bulk_id', '').strip()
+    bulk_id           = request.args.get('bulk_id', '').strip()
+    audit_profile_id  = request.args.get('audit_profile_id', '').strip() or None
     targets_filter = None
     if bulk_id and bulk_id in bulk_jobs:
         targets_filter = set(bulk_jobs[bulk_id].get('targets', []))
 
     counts = Counter()
     targets_per_module = {}
-    for target, scan_date, scan_time, finding in _all_reports_findings(targets_filter):
+    for target, scan_date, scan_time, finding in _all_reports_findings(targets_filter, audit_profile_id):
         mod = finding.get('module', 'unknown')
         counts[mod] += 1
         targets_per_module.setdefault(mod, set()).add(target)
@@ -3091,22 +3219,17 @@ def api_export_tool_csv(tool_name):
     """Export findings for a specific tool/module as CSV.
 
     Optional query params:
-      ?bulk_id=<id>  — limit to findings from that bulk job and use the
-                       job's original_filename as the CSV file stem.
+      ?bulk_id=<id>           — limit to findings from that bulk job and use the
+                                job's original_filename as the CSV file stem.
+      ?audit_profile_id=<id>  — limit to findings from that audit profile (Q1/Q2/…).
+      ?domain=<host>          — limit to findings from that single domain/target.
     """
-    bulk_id = request.args.get('bulk_id', '').strip()
-
-    # Resolve target filter and original filename from bulk job (if given)
-    targets_filter    = None
-    original_filename = ''
-    if bulk_id and bulk_id in bulk_jobs:
-        targets_filter    = set(bulk_jobs[bulk_id].get('targets', []))
-        original_filename = bulk_jobs[bulk_id].get('original_filename', '')
+    targets_filter, audit_profile_id, bulk_id, domain, original_filename = _resolve_export_filters()
 
     # Pre-build open-ports index for nmap (target → sorted list of ports)
     nmap_ports_by_target: dict = {}
     if tool_name == 'nmap_scan':
-        for tgt, _, _, f in _all_reports_findings(targets_filter):
+        for tgt, _, _, f in _all_reports_findings(targets_filter, audit_profile_id):
             if f.get('module') == 'nmap_scan' and f.get('port'):
                 nmap_ports_by_target.setdefault(tgt, set()).add(int(f['port']))
 
@@ -3134,7 +3257,7 @@ def api_export_tool_csv(tool_name):
             'Firebase URL': 'url',
             'Internal IP': 'internal_ip',
         }
-        for _, _, _, f in _all_reports_findings(targets_filter):
+        for _, _, _, f in _all_reports_findings(targets_filter, audit_profile_id):
             if f.get('module') != 'js_analysis':
                 continue
             js_url = f.get('target', '')
@@ -3148,7 +3271,7 @@ def api_export_tool_csv(tool_name):
                     js_findings_by_url[js_url][cat].append(match_val)
 
     rows = []
-    for target, scan_date, scan_time, finding in _all_reports_findings(targets_filter):
+    for target, scan_date, scan_time, finding in _all_reports_findings(targets_filter, audit_profile_id):
         if finding.get('module', '') != tool_name:
             continue
         row = {
@@ -3172,6 +3295,8 @@ def api_export_tool_csv(tool_name):
             'status':         finding.get('status', ''),
             'confidence':     finding.get('confidence_score', ''),
             'timestamp':      finding.get('timestamp', ''),
+            'audit_profile':  finding.get('_audit_profile_label', '') or '',
+            'source_file':    finding.get('_original_filename', '') or '',
         }
         # ── nmap: add Open Ports summary column ───────────────────────────
         if tool_name == 'nmap_scan':
@@ -3188,10 +3313,15 @@ def api_export_tool_csv(tool_name):
     if not rows:
         return jsonify({'error': f'No findings found for tool: {tool_name}'}), 404
 
-    # Build CSV filename: {ToolName}_{original_stem}.csv  OR  {tool_name}_results.csv
-    if original_filename:
+    # Build CSV filename: {tool}_{domain}.csv  OR  {tool}_{original_stem}.csv  OR  {tool}_{profile}.csv  OR  {tool}_results.csv
+    if domain:
+        csv_filename = f"{tool_name}_{domain}.csv"
+    elif original_filename:
         stem = Path(original_filename).stem
         csv_filename = f"{tool_name}_{stem}.csv"
+    elif audit_profile_id:
+        _ap_label = rows[0].get('audit_profile') or audit_profile_id
+        csv_filename = f"{tool_name}_{_ap_label}.csv"
     else:
         csv_filename = f"{tool_name}_results.csv"
 
@@ -3286,23 +3416,49 @@ def api_export_tools_by_targets():
     return jsonify({'success': True, 'tools': result})
 
 
+def _resolve_export_filters():
+    """Shared filter resolution for the all-tools/tool-specific export routes.
+    Precedence when multiple are given: domain > bulk_id (each export button on
+    the UI only ever sets one of these, plus audit_profile_id).
+
+    Returns (targets_filter, audit_profile_id, bulk_id, domain, original_filename).
+    """
+    bulk_id           = request.args.get('bulk_id', '').strip()
+    audit_profile_id  = request.args.get('audit_profile_id', '').strip() or None
+    domain            = request.args.get('domain', '').strip()
+    targets_filter     = None
+    original_filename  = ''
+    if domain:
+        targets_filter = {domain}
+    elif bulk_id and bulk_id in bulk_jobs:
+        targets_filter    = set(bulk_jobs[bulk_id].get('targets', []))
+        original_filename = bulk_jobs[bulk_id].get('original_filename', '')
+    return targets_filter, audit_profile_id, bulk_id, domain, original_filename
+
+
 @app.route('/api/export/all-tools-csv')
 def api_export_all_tools_csv():
-    """Export all findings from all tools as a single CSV."""
+    """Export all findings from all tools as a single CSV.
+
+    Optional ?audit_profile_id= / ?bulk_id= / ?domain= — combinable scope filters.
+    """
+    targets_filter, audit_profile_id, bulk_id, domain, original_filename = _resolve_export_filters()
     rows = []
-    for target, scan_date, scan_time, finding in _all_reports_findings():
+    for target, scan_date, scan_time, finding in _all_reports_findings(targets_filter, audit_profile_id):
         rows.append({
-            'target':      target,
-            'scan_date':   scan_date,
-            'scan_time':   scan_time,
-            'module':      finding.get('module', ''),
-            'severity':    finding.get('severity', ''),
-            'title':       finding.get('title', ''),
-            'description': finding.get('description', ''),
-            'status':      finding.get('status', ''),
-            'cvss_score':  finding.get('cvss_score', ''),
-            'confidence':  finding.get('confidence_score', ''),
-            'timestamp':   finding.get('timestamp', ''),
+            'target':         target,
+            'scan_date':      scan_date,
+            'scan_time':      scan_time,
+            'module':         finding.get('module', ''),
+            'severity':       finding.get('severity', ''),
+            'title':          finding.get('title', ''),
+            'description':    finding.get('description', ''),
+            'status':         finding.get('status', ''),
+            'cvss_score':     finding.get('cvss_score', ''),
+            'confidence':     finding.get('confidence_score', ''),
+            'timestamp':      finding.get('timestamp', ''),
+            'audit_profile':  finding.get('_audit_profile_label', '') or '',
+            'source_file':    finding.get('_original_filename', '') or '',
         })
 
     if not rows:
@@ -3313,11 +3469,268 @@ def api_export_all_tools_csv():
     writer.writeheader()
     writer.writerows(rows)
 
+    if domain:
+        _fname = f'all_tools_{domain}.csv'
+    elif original_filename:
+        _fname = f'all_tools_{Path(original_filename).stem}.csv'
+    elif audit_profile_id:
+        _fname = f"all_tools_{rows[0].get('audit_profile') or audit_profile_id}.csv"
+    else:
+        _fname = 'all_tools_results.csv'
+
     return Response(
         output.getvalue(),
         mimetype='text/csv',
-        headers={'Content-Disposition': 'attachment; filename="all_tools_results.csv"'}
+        headers={'Content-Disposition': f'attachment; filename="{_fname}"'}
     )
+
+
+@app.route('/api/export/all-tools-xlsx')
+def api_export_all_tools_xlsx():
+    """Colour-coded xlsx version of all-tools-csv — one sheet per tool, findings
+    highlighted by severity (critical=red, high=orange, medium=yellow, low=blue,
+    info=grey). Same ?bulk_id= / ?audit_profile_id= / ?domain= filters as the CSV export.
+    """
+    targets_filter, audit_profile_id, bulk_id, domain, original_filename = _resolve_export_filters()
+
+    all_findings = []
+    for target, scan_date, scan_time, finding in _all_reports_findings(targets_filter, audit_profile_id):
+        f = dict(finding)
+        f['_target']    = target
+        f['_scan_date'] = scan_date
+        all_findings.append(f)
+
+    if not all_findings:
+        return jsonify({'error': 'No findings found'}), 404
+
+    label = all_findings[0].get('_audit_profile_label') or 'All Scans'
+    wb = _build_all_tools_workbook(all_findings, label, datetime.now())
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+
+    if domain:
+        fname = f'all_tools_{domain}.xlsx'
+    elif original_filename:
+        fname = f'all_tools_{Path(original_filename).stem}.xlsx'
+    elif audit_profile_id:
+        fname = f'all_tools_{label}.xlsx'
+    else:
+        fname = 'all_tools_results.xlsx'
+
+    return send_file(buf, as_attachment=True, download_name=fname,
+                     mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+
+@app.route('/api/export/tool-xlsx/<tool_name>')
+def api_export_tool_xlsx(tool_name):
+    """Colour-coded single-tool xlsx — same data/filters as tool-csv, styled like
+    the Profile Management report bundle (severity-highlighted cells).
+    """
+    targets_filter, audit_profile_id, bulk_id, domain, original_filename = _resolve_export_filters()
+
+    mfinds = []
+    for target, scan_date, scan_time, finding in _all_reports_findings(targets_filter, audit_profile_id):
+        if finding.get('module', '') != tool_name:
+            continue
+        f = dict(finding)
+        f['_target']    = target
+        f['_scan_date'] = scan_date
+        mfinds.append(f)
+
+    if not mfinds:
+        return jsonify({'error': f'No findings found for tool: {tool_name}'}), 404
+
+    import openpyxl
+    from openpyxl.styles import Border, Side
+    wb = openpyxl.Workbook()
+    if 'Sheet' in wb.sheetnames:
+        del wb['Sheet']
+    thin = Side(style='thin', color='FFD0D0D0')
+    bdr  = Border(left=thin, right=thin, top=thin, bottom=thin)
+    ws = wb.create_sheet(tool_name.replace('_', ' ').title()[:31])
+    _write_module_sheet(ws, tool_name, mfinds, bdr)
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+
+    label = mfinds[0].get('_audit_profile_label') or ''
+    if domain:
+        fname = f'{tool_name}_{domain}.xlsx'
+    elif original_filename:
+        fname = f'{tool_name}_{Path(original_filename).stem}.xlsx'
+    elif label:
+        fname = f'{tool_name}_{label}.xlsx'
+    else:
+        fname = f'{tool_name}_results.xlsx'
+
+    return send_file(buf, as_attachment=True, download_name=fname,
+                     mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+
+# ---------------------------------------------------------------------------
+# Audit Profiles (Profile Management) — Q1/Q2/Q3/Q4-style scan grouping
+# ---------------------------------------------------------------------------
+
+def _enrich_profiles_with_stats(profiles):
+    """Attach live 'stats' (completed) and 'running' (in-progress) info to each
+    profile dict in place. Shared by the page route and the polled API so the
+    Profile Management dashboard can refresh without a full page reload."""
+    reports = _load_all_reports()
+    for p in profiles:
+        p_reports = [r for r in reports if r.get('audit_profile_id') == p['id']]
+        findings = [f for r in p_reports for f in r.get('findings', [])]
+        domains = {r.get('target', '') for r in p_reports if r.get('target')}
+        p['stats'] = {
+            'domains':  len(domains),
+            'scans':    len(p_reports),
+            'findings': len(findings),
+            'severity': _severity_counts(findings),
+        }
+        running_scans = [s for s in active_scans.values()
+                          if s.get('status') == 'running' and s.get('audit_profile_id') == p['id']]
+        p['running'] = {
+            'count':   len(running_scans),
+            'targets': [s.get('target', '') for s in running_scans[:5]],
+        }
+    return profiles
+
+
+@app.route('/profiles')
+def audit_profiles_page():
+    """Profile Management — create/manage audit-period profiles (e.g. Q1_2026)
+    and see live per-profile stats so quarterly results never get mixed together."""
+    profiles = _enrich_profiles_with_stats(_load_audit_profiles())
+    # Newest audit period first
+    profiles.sort(key=lambda p: p.get('start_date', ''), reverse=True)
+    today = datetime.now().strftime('%Y-%m-%d')
+    return render_template('audit_profiles.html', profiles=profiles, today=today)
+
+
+@app.route('/profiles/<profile_id>/export')
+def profile_export_page(profile_id):
+    """Dedicated export hub for one audit profile — export everything, or narrow
+    to a single domain, a single uploaded file, or a single tool. Completely
+    separate from the global Tool Export page (which mixes every profile)."""
+    profile = _get_audit_profile(profile_id)
+    if not profile:
+        return redirect(url_for('audit_profiles_page'))
+    summary = _compute_profile_summary(profile_id)
+    return render_template('profile_export.html', profile=profile, **summary)
+
+
+@app.route('/api/audit-profiles')
+def api_list_audit_profiles():
+    profiles = _load_audit_profiles()
+    if request.args.get('stats') == '1':
+        profiles = _enrich_profiles_with_stats(profiles)
+    return jsonify({'success': True, 'profiles': profiles})
+
+
+@app.route('/api/audit-profiles', methods=['POST'])
+def api_create_audit_profile():
+    data = request.json or {}
+    label      = (data.get('label') or '').strip()
+    start_date = (data.get('start_date') or '').strip()
+    end_date   = (data.get('end_date') or '').strip()
+
+    if not label or not start_date or not end_date:
+        return jsonify({'success': False, 'error': 'label, start_date and end_date are required'}), 400
+    try:
+        datetime.strptime(start_date, '%Y-%m-%d')
+        datetime.strptime(end_date, '%Y-%m-%d')
+    except ValueError:
+        return jsonify({'success': False, 'error': 'Dates must be in YYYY-MM-DD format'}), 400
+    if end_date < start_date:
+        return jsonify({'success': False, 'error': 'end_date must be on or after start_date'}), 400
+
+    profiles = _load_audit_profiles()
+    if any(p['label'].lower() == label.lower() for p in profiles):
+        return jsonify({'success': False, 'error': f'A profile named "{label}" already exists'}), 400
+
+    profile = {
+        'id':         f"profile_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}",
+        'label':      label,
+        'start_date': start_date,
+        'end_date':   end_date,
+        'status':     'open',
+        'created_at': datetime.now().isoformat(),
+    }
+    profiles.append(profile)
+    _save_audit_profiles(profiles)
+    return jsonify({'success': True, 'profile': profile})
+
+
+@app.route('/api/audit-profiles/<profile_id>/close', methods=['POST'])
+def api_close_audit_profile(profile_id):
+    profiles = _load_audit_profiles()
+    p = next((p for p in profiles if p['id'] == profile_id), None)
+    if not p:
+        return jsonify({'success': False, 'error': 'Profile not found'}), 404
+    p['status'] = 'closed'
+    _save_audit_profiles(profiles)
+    return jsonify({'success': True, 'profile': p})
+
+
+@app.route('/api/audit-profiles/<profile_id>/reopen', methods=['POST'])
+def api_reopen_audit_profile(profile_id):
+    profiles = _load_audit_profiles()
+    p = next((p for p in profiles if p['id'] == profile_id), None)
+    if not p:
+        return jsonify({'success': False, 'error': 'Profile not found'}), 404
+    p['status'] = 'open'
+    _save_audit_profiles(profiles)
+    return jsonify({'success': True, 'profile': p})
+
+
+@app.route('/api/audit-profiles/<profile_id>', methods=['DELETE'])
+def api_delete_audit_profile(profile_id):
+    """Delete the profile itself only. Past scans/findings already tagged with
+    it are left untouched on disk — this never touches report.json files."""
+    profiles = _load_audit_profiles()
+    remaining = [p for p in profiles if p['id'] != profile_id]
+    if len(remaining) == len(profiles):
+        return jsonify({'success': False, 'error': 'Profile not found'}), 404
+    _save_audit_profiles(remaining)
+    return jsonify({'success': True})
+
+
+def _compute_profile_summary(profile_id):
+    """Breakdown of one profile's results — by domain, by tool, by uploaded file
+    (keyed by bulk_id, which is what the export routes actually filter on)."""
+    from collections import defaultdict
+    by_domain = defaultdict(lambda: {'findings': 0, 'severity': {'critical': 0, 'high': 0, 'medium': 0, 'low': 0, 'info': 0}})
+    by_tool   = defaultdict(int)
+    by_file   = defaultdict(lambda: {'findings': 0, 'domains': set(), 'filename': ''})
+
+    for target, scan_date, scan_time, finding in _all_reports_findings(audit_profile_id=profile_id):
+        sev = (finding.get('severity') or 'info').lower()
+        by_domain[target]['findings'] += 1
+        if sev in by_domain[target]['severity']:
+            by_domain[target]['severity'][sev] += 1
+        by_tool[finding.get('module', 'unknown')] += 1
+        bulk_id = finding.get('_bulk_id')
+        if bulk_id:
+            by_file[bulk_id]['findings'] += 1
+            by_file[bulk_id]['domains'].add(target)
+            by_file[bulk_id]['filename'] = finding.get('_original_filename') or bulk_id
+
+    return {
+        'by_domain': {k: v for k, v in by_domain.items()},
+        'by_tool':   dict(by_tool),
+        'by_file':   {k: {'findings': v['findings'], 'domains': len(v['domains']), 'filename': v['filename']}
+                      for k, v in by_file.items()},
+    }
+
+
+@app.route('/api/audit-profiles/<profile_id>/summary')
+def api_audit_profile_summary(profile_id):
+    profile = _get_audit_profile(profile_id)
+    if not profile:
+        return jsonify({'success': False, 'error': 'Profile not found'}), 404
+    return jsonify({'success': True, 'profile': profile, **_compute_profile_summary(profile_id)})
 
 
 # ---------------------------------------------------------------------------
@@ -3421,11 +3834,36 @@ def _build_dirsearch_xlsx(findings: list, wb):
                     or f.get('module') == 'directory_enum']
 
     for row_idx, f in enumerate(dir_findings, 2):
+        _desc   = f.get('description', '') or ''
+        _title  = f.get('title', '') or ''
         url     = f.get('url', '')
         path    = f.get('path', '')
-        status  = f.get('status', 200)
-        size    = f.get('content_length') or f.get('size', '')
+        status  = 200
+        size    = f.get('content_length') or f.get('size') or ''
         remarks = f.get('remarks', '')
+
+        # Parse URL/path/size from title+description for logger-based findings
+        if not url:
+            m = re.search(r'URL:\s*(\S+)', _desc)
+            if m: url = m.group(1).rstrip('|').strip()
+        if not url and _title:
+            m = re.search(r'(https?://\S+)', _title)
+            if m: url = m.group(1).rstrip('|').strip()
+        if not path and url:
+            try:
+                from urllib.parse import urlparse as _up
+                path = _up(url).path or '/'
+            except Exception:
+                pass
+        if not size:
+            m = re.search(r'Size:\s*(\d+)', _desc)
+            if m: size = int(m.group(1))
+        m = re.search(r'HTTP\s+(\d{3})', _desc)
+        if m: status = int(m.group(1))
+        if not remarks:
+            parts = _desc.split('|')
+            if len(parts) > 3:
+                remarks = parts[-1].strip()
 
         row_data = [url, path, status, size, remarks]
         for col, val in enumerate(row_data, 1):
@@ -3473,11 +3911,13 @@ def _build_js_disclosure_xlsx(findings: list, wb):
         sev      = f.get('severity', 'info').lower()
         js_file  = f.get('target', '')
         ftype    = f.get('finding_type') or f.get('secret_type', '')
-        masked   = f.get('matched_value') or f.get('match', '')[:40] + '…'
+        # Prefer the raw 'match' field — 'matched_value' may still be a masked
+        # value on findings from before unmasking was enabled.
+        evidence = f.get('match') or f.get('matched_value') or ''
         desc     = f.get('description', '')
         rec      = f.get('recommendation', '')
 
-        row_data = [js_file, ftype, sev.capitalize(), masked, desc, rec]
+        row_data = [js_file, ftype, sev.capitalize(), evidence, desc, rec]
         fill_color = SEV_COLORS.get(sev, 'FFFFFFFF')
 
         for col, val in enumerate(row_data, 1):
@@ -3506,7 +3946,8 @@ def quarterly_audit_page():
                 'size_kb':  round(f.stat().st_size / 1024, 1),
                 'created':  datetime.fromtimestamp(f.stat().st_mtime).strftime('%Y-%m-%d %H:%M:%S'),
             })
-    return render_template('quarterly_audit.html', existing_reports=existing)
+    return render_template('quarterly_audit.html', existing_reports=existing,
+                           audit_profiles=_load_audit_profiles())
 
 
 @app.route('/api/audit-reports')
@@ -3542,6 +3983,207 @@ def api_audit_report_download(filename):
                      mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
 
 
+_SEV_COLORS = {
+    'critical': 'FFD32F2F', 'high': 'FFF57C00',
+    'medium': 'FFF9A825',   'low':  'FF1565C0', 'info': 'FF546E7A',
+}
+_SHEET_COLORS = {
+    'nmap_scan':          'FF1565C0', 'nuclei':             'FFD32F2F',
+    'nikto':              'FFF57C00', 'wordpress_scan':     'FF6A0DAD',
+    'directory_enum':     'FF1565C0', 'js_analysis':        'FF00695C',
+    'subdomain_discovery':'FF0097A7', 'ssl_tls':            'FF2E7D32',
+    'security_headers':   'FF4527A0', 'cors_check':         'FF6D4C41',
+    'info_disclosure':    'FF558B2F', 'openvas_scan':       'FFB71C1C',
+    'default':            'FF37474F',
+}
+
+
+def _module_sheet_headers(mod: str) -> list:
+    """Column headers for one tool's xlsx sheet — matches _write_module_sheet's row_vals order."""
+    if mod == 'directory_enum':
+        return ['Target', 'Scan Date', 'URL', 'Path', 'Status', 'Size (bytes)', 'Remarks', 'Severity']
+    if mod == 'js_analysis':
+        return ['Target', 'Scan Date', 'JS File', 'Finding Type', 'Severity', 'Matched Value', 'Description', 'Recommendation']
+    if mod == 'wordpress_scan':
+        return ['Target', 'Scan Date', 'URL', 'Finding Type', 'Severity', 'Detail', 'Description', 'Recommendation']
+    if mod == 'nmap_scan':
+        return ['Target', 'Scan Date', 'Host', 'Port', 'Protocol', 'Service', 'State', 'Severity', 'Description']
+    if mod == 'nuclei':
+        return ['Target', 'Scan Date', 'URL', 'Template', 'Severity', 'Title', 'Description', 'CVE']
+    if mod == 'openvas_scan':
+        return ['Target', 'Scan Date', 'Host', 'Port', 'Severity', 'CVSS', 'Title', 'Solution']
+    return ['Target', 'Scan Date', 'URL', 'Severity', 'Title', 'Description', 'Recommendation', 'Status']
+
+
+def _write_module_sheet(ws, mod: str, mfinds: list, bdr, header_fill_color=None):
+    """Write one colour-coded tool sheet (header row + one row per finding, severity
+    cell highlighted). Shared by the combined all-tools workbook and the single-tool
+    xlsx export so both stay visually identical."""
+    from openpyxl.styles import Font, PatternFill, Alignment
+    from openpyxl.utils import get_column_letter
+
+    headers = _module_sheet_headers(mod)
+    fill_color = header_fill_color or _SHEET_COLORS.get(mod, _SHEET_COLORS['default'])
+
+    h_fill = PatternFill('solid', fgColor=fill_color)
+    h_font = Font(bold=True, color='FFFFFFFF', size=10)
+    for col, h in enumerate(headers, 1):
+        c = ws.cell(row=1, column=col, value=h)
+        c.font = h_font; c.fill = h_fill; c.border = bdr
+        c.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+
+    sev_col = 5 if mod in ('directory_enum', 'js_analysis', 'wordpress_scan',
+                            'nmap_scan', 'nuclei', 'openvas_scan') else 4
+
+    for row_i, f in enumerate(mfinds, 2):
+        sev = (f.get('severity') or 'info').lower()
+        sev_fill = PatternFill('solid', fgColor=_SEV_COLORS.get(sev, 'FF546E7A'))
+        sev_font = Font(bold=True, color='FFFFFFFF', size=9)
+
+        if mod == 'directory_enum':
+            _desc = f.get('description', '') or ''
+            _title = f.get('title', '') or ''
+            _url  = f.get('url') or ''
+            _path = f.get('path') or ''
+            _size = f.get('size') or f.get('content_length') or ''
+            _http_status = 200
+            if not _url:
+                _m = re.search(r'URL:\s*(\S+)', _desc)
+                if _m: _url = _m.group(1).rstrip('|').strip()
+            if not _url and _title:
+                _m = re.search(r'(https?://\S+)', _title)
+                if _m: _url = _m.group(1).rstrip('|').strip()
+            if not _path and _url:
+                try:
+                    from urllib.parse import urlparse
+                    _path = urlparse(_url).path or '/'
+                except Exception:
+                    _path = ''
+            if not _size:
+                _m = re.search(r'Size:\s*(\d+)', _desc)
+                if _m: _size = int(_m.group(1))
+            _m = re.search(r'HTTP\s+(\d{3})', _desc)
+            if _m: _http_status = int(_m.group(1))
+            row_vals = [
+                f.get('_target', ''), f.get('_scan_date', ''),
+                _url, _path,
+                _http_status, _size,
+                f.get('remarks', '') or '', sev.capitalize(),
+            ]
+        elif mod == 'js_analysis':
+            row_vals = [
+                f.get('_target', ''), f.get('_scan_date', ''),
+                f.get('target', ''), f.get('finding_type') or f.get('secret_type', ''),
+                sev.capitalize(), f.get('match') or f.get('matched_value') or '',
+                f.get('description', '')[:300], f.get('recommendation', ''),
+            ]
+        elif mod == 'wordpress_scan':
+            row_vals = [
+                f.get('_target', ''), f.get('_scan_date', ''),
+                f.get('url') or f.get('target', ''),
+                f.get('finding_type') or f.get('type', ''),
+                sev.capitalize(),
+                f.get('plugin') or f.get('theme') or f.get('version') or f.get('username') or f.get('title', ''),
+                f.get('description', '')[:300], f.get('recommendation', ''),
+            ]
+        elif mod == 'nmap_scan':
+            row_vals = [
+                f.get('_target', ''), f.get('_scan_date', ''),
+                f.get('host', f.get('target', '')), f.get('port', ''),
+                f.get('protocol', ''), f.get('service', ''),
+                f.get('state', ''), sev.capitalize(), f.get('description', '')[:200],
+            ]
+        elif mod == 'nuclei':
+            row_vals = [
+                f.get('_target', ''), f.get('_scan_date', ''),
+                f.get('url') or f.get('target', ''), f.get('template_id', ''),
+                sev.capitalize(), f.get('title') or f.get('name', ''),
+                f.get('description', '')[:300], f.get('cve_ids', ''),
+            ]
+        elif mod == 'openvas_scan':
+            row_vals = [
+                f.get('_target', ''), f.get('_scan_date', ''),
+                f.get('host', f.get('target', '')), f.get('port', ''),
+                sev.capitalize(), f.get('cvss_score', ''),
+                f.get('title') or f.get('name', ''), f.get('solution', '')[:200],
+            ]
+        else:
+            row_vals = [
+                f.get('_target', ''), f.get('_scan_date', ''),
+                f.get('url') or f.get('target', ''), sev.capitalize(),
+                f.get('title') or f.get('name', ''), f.get('description', '')[:300],
+                f.get('recommendation', ''), f.get('status', ''),
+            ]
+
+        for col, val in enumerate(row_vals, 1):
+            c = ws.cell(row=row_i, column=col, value=val)
+            c.alignment = Alignment(wrap_text=True, vertical='top')
+            c.border = bdr
+            if col == sev_col:
+                c.fill = sev_fill; c.font = sev_font
+
+    for col in range(1, len(headers) + 1):
+        ws.column_dimensions[get_column_letter(col)].width = 22 if col > 2 else 30
+    ws.row_dimensions[1].height = 20
+
+
+def _build_all_tools_workbook(all_findings: list, label: str, now, note: str = ''):
+    """Build (not save) a colour-coded xlsx: cover + summary + one sheet per tool.
+    `all_findings` entries need '_target'/'_scan_date' set (see _all_reports_findings
+    callers) so each row can show which target/date a finding came from."""
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.utils import get_column_letter
+    from collections import defaultdict
+
+    by_module: dict = defaultdict(list)
+    for f in all_findings:
+        by_module[f.get('module', 'unknown')].append(f)
+
+    wb = openpyxl.Workbook()
+    if 'Sheet' in wb.sheetnames:
+        del wb['Sheet']
+
+    cov = wb.create_sheet('Audit Info', 0)
+    cov['A1'] = 'Spybees Audit Export — All Tools'
+    cov['A1'].font = Font(bold=True, size=16, color='FF6A0DAD')
+    cov['A2'] = f'Scope: {label}'
+    cov['A3'] = f'Generated: {now.strftime("%Y-%m-%d %H:%M:%S")}'
+    cov['A4'] = f'Total Findings: {len(all_findings)}'
+    if note:
+        cov['A5'] = note
+    cov.column_dimensions['A'].width = 60
+
+    sum_ws = wb.create_sheet('Summary', 1)
+    sum_headers = ['Tool', 'Findings', 'Critical', 'High', 'Medium', 'Low', 'Info']
+    sh_fill = PatternFill('solid', fgColor='FF37474F')
+    sh_font = Font(bold=True, color='FFFFFFFF', size=11)
+    thin = Side(style='thin', color='FFD0D0D0')
+    bdr  = Border(left=thin, right=thin, top=thin, bottom=thin)
+    for col, h in enumerate(sum_headers, 1):
+        c = sum_ws.cell(row=1, column=col, value=h)
+        c.font = sh_font; c.fill = sh_fill; c.border = bdr
+        c.alignment = Alignment(horizontal='center')
+    for row_i, (mod, mfinds) in enumerate(sorted(by_module.items()), 2):
+        sev_count = {s: sum(1 for f in mfinds if (f.get('severity') or '').lower() == s)
+                     for s in ('critical', 'high', 'medium', 'low', 'info')}
+        for col, val in enumerate([mod, len(mfinds), sev_count['critical'],
+                                    sev_count['high'], sev_count['medium'],
+                                    sev_count['low'],  sev_count['info']], 1):
+            c = sum_ws.cell(row=row_i, column=col, value=val)
+            c.border = bdr
+            c.alignment = Alignment(horizontal='center' if col > 1 else 'left')
+    for i, w in enumerate([28, 12, 12, 10, 12, 10, 10], 1):
+        sum_ws.column_dimensions[get_column_letter(i)].width = w
+
+    for mod, mfinds in sorted(by_module.items()):
+        sheet_name = mod.replace('_', ' ').title()[:31]
+        ws = wb.create_sheet(sheet_name)
+        _write_module_sheet(ws, mod, mfinds, bdr)
+
+    return wb
+
+
 @app.route('/api/export/quarterly-audit', methods=['POST'])
 def api_export_quarterly_audit():
     """Generate three independent xlsx audit reports for a specific audit period.
@@ -3552,6 +4194,10 @@ def api_export_quarterly_audit():
     Body JSON (optional):
       {
         "targets":    ["example.com", ...],  // limit scope; omit for all
+        "profile_id": "profile_...",         // limit to one Audit Profile (Q1/Q2/…) —
+                                              // matches scans explicitly tagged with it,
+                                              // more reliable than date_from/date_to alone
+                                              // since a late/backdated scan is still tagged
         "audit_label": "Q2_2026",            // override the quarter label
         "date_from":  "2026-04-01",          // only include scans on/after this date
         "date_to":    "2026-06-30"           // only include scans on/before this date
@@ -3568,13 +4214,15 @@ def api_export_quarterly_audit():
 
     os.makedirs(_AUDIT_REPORTS_DIR, exist_ok=True)
 
-    body           = request.json or {}
-    targets_filter = set(body.get('targets', [])) or None
-    now            = datetime.now()
-    timestamp      = now.strftime('%Y-%m-%d_%H%M%S')
-    audit_label    = body.get('audit_label') or _get_quarter_label(now)
-    date_from_str  = body.get('date_from', '').strip()   # 'YYYY-MM-DD'
-    date_to_str    = body.get('date_to', '').strip()     # 'YYYY-MM-DD'
+    body              = request.json or {}
+    targets_filter    = set(body.get('targets', [])) or None
+    profile_id        = (body.get('profile_id') or '').strip() or None
+    audit_profile     = _get_audit_profile(profile_id) if profile_id else None
+    now               = datetime.now()
+    timestamp         = now.strftime('%Y-%m-%d_%H%M%S')
+    audit_label       = body.get('audit_label') or (audit_profile['label'] if audit_profile else _get_quarter_label(now))
+    date_from_str     = body.get('date_from', '').strip()   # 'YYYY-MM-DD'
+    date_to_str       = body.get('date_to', '').strip()     # 'YYYY-MM-DD'
 
     # Parse optional date window
     date_from = date_to = None
@@ -3586,9 +4234,9 @@ def api_export_quarterly_audit():
     except ValueError:
         return jsonify({'error': 'Invalid date format. Use YYYY-MM-DD.'}), 400
 
-    # Collect findings, applying date window if specified
+    # Collect findings, applying the profile tag (if given) + date window if specified
     all_findings = []
-    for target, scan_date, scan_time, finding in _all_reports_findings(targets_filter):
+    for target, scan_date, scan_time, finding in _all_reports_findings(targets_filter, profile_id):
         # Date window filter
         if date_from or date_to:
             try:
@@ -3607,8 +4255,10 @@ def api_export_quarterly_audit():
         all_findings.append(f)
 
     date_range_note = ''
+    if audit_profile:
+        date_range_note = f"Audit Profile: {audit_profile['label']} ({audit_profile['start_date']} → {audit_profile['end_date']})"
     if date_from or date_to:
-        date_range_note = f'Date range: {date_from_str or "start"} → {date_to_str or "now"}'
+        date_range_note += (' | ' if date_range_note else '') + f'Date range: {date_from_str or "start"} → {date_to_str or "now"}'
 
     generated = []
 
@@ -3664,170 +4314,9 @@ def api_export_quarterly_audit():
     generated.append(_make_xlsx(_build_dirsearch_xlsx,     'Dirsearch_Report',    dir_findings))
     generated.append(_make_xlsx(_build_js_disclosure_xlsx, 'JS_Disclosure_Report', js_findings))
 
-    # ── 2. All-tools combined xlsx (one sheet per tool, same as Tool Export) ─
-    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-    from openpyxl.utils import get_column_letter
-
-    SEV_COLORS = {
-        'critical': 'FFD32F2F', 'high': 'FFF57C00',
-        'medium': 'FFF9A825',   'low':  'FF1565C0', 'info': 'FF546E7A',
-    }
-    SHEET_COLORS = {
-        'nmap_scan':          'FF1565C0', 'nuclei':             'FFD32F2F',
-        'nikto':              'FFF57C00', 'wordpress_scan':     'FF6A0DAD',
-        'directory_enum':     'FF1565C0', 'js_analysis':        'FF00695C',
-        'subdomain_discovery':'FF0097A7', 'ssl_tls':            'FF2E7D32',
-        'security_headers':   'FF4527A0', 'cors_check':         'FF6D4C41',
-        'info_disclosure':    'FF558B2F', 'openvas_scan':       'FFB71C1C',
-        'default':            'FF37474F',
-    }
-
-    # Group findings by module
-    from collections import defaultdict
-    by_module: dict = defaultdict(list)
-    for f in all_findings:
-        mod = f.get('module', 'unknown')
-        by_module[mod].append(f)
-
-    all_tools_wb = openpyxl.Workbook()
-    if 'Sheet' in all_tools_wb.sheetnames:
-        del all_tools_wb['Sheet']
-
-    # Cover sheet
-    cov = all_tools_wb.create_sheet('Audit Info', 0)
-    cov['A1'] = 'Spybees Quarterly Audit — All Tools'
-    cov['A1'].font = Font(bold=True, size=16, color='FF6A0DAD')
-    cov['A2'] = f'Audit Period: {audit_label}'
-    cov['A3'] = f'Generated: {now.strftime("%Y-%m-%d %H:%M:%S")}'
-    cov['A4'] = f'Total Findings: {len(all_findings)}'
-    if date_range_note:
-        cov['A5'] = date_range_note
-    cov['A6'] = 'Note: Each sheet = one tool. Historical reports are not modified.'
-    cov.column_dimensions['A'].width = 60
-
-    # Summary sheet
-    sum_ws = all_tools_wb.create_sheet('Summary', 1)
-    sum_headers = ['Tool', 'Findings', 'Critical', 'High', 'Medium', 'Low', 'Info']
-    sh_fill = PatternFill('solid', fgColor='FF37474F')
-    sh_font = Font(bold=True, color='FFFFFFFF', size=11)
-    thin = Side(style='thin', color='FFD0D0D0')
-    bdr  = Border(left=thin, right=thin, top=thin, bottom=thin)
-    for col, h in enumerate(sum_headers, 1):
-        c = sum_ws.cell(row=1, column=col, value=h)
-        c.font = sh_fill and sh_font; c.fill = sh_fill; c.border = bdr
-        c.alignment = Alignment(horizontal='center')
-    for row_i, (mod, mfinds) in enumerate(sorted(by_module.items()), 2):
-        sev_count = {s: sum(1 for f in mfinds if f.get('severity','').lower() == s)
-                     for s in ('critical','high','medium','low','info')}
-        for col, val in enumerate([mod, len(mfinds), sev_count['critical'],
-                                    sev_count['high'], sev_count['medium'],
-                                    sev_count['low'],  sev_count['info']], 1):
-            c = sum_ws.cell(row=row_i, column=col, value=val)
-            c.border = bdr
-            c.alignment = Alignment(horizontal='center' if col > 1 else 'left')
-    for i, w in enumerate([28, 12, 12, 10, 12, 10, 10], 1):
-        sum_ws.column_dimensions[get_column_letter(i)].width = w
-
-    # One sheet per tool
-    for mod, mfinds in sorted(by_module.items()):
-        sheet_name = mod.replace('_', ' ').title()[:31]  # xlsx sheet name max 31 chars
-        fill_color = SHEET_COLORS.get(mod, SHEET_COLORS['default'])
-
-        # Choose columns based on module type
-        if mod == 'directory_enum':
-            headers = ['Target', 'Scan Date', 'URL', 'Path', 'Status', 'Size (bytes)', 'Remarks', 'Severity']
-        elif mod == 'js_analysis':
-            headers = ['Target', 'Scan Date', 'JS File', 'Finding Type', 'Severity', 'Matched Value', 'Description', 'Recommendation']
-        elif mod == 'wordpress_scan':
-            headers = ['Target', 'Scan Date', 'URL', 'Finding Type', 'Severity', 'Detail', 'Description', 'Recommendation']
-        elif mod == 'nmap_scan':
-            headers = ['Target', 'Scan Date', 'Host', 'Port', 'Protocol', 'Service', 'State', 'Severity', 'Description']
-        elif mod == 'nuclei':
-            headers = ['Target', 'Scan Date', 'URL', 'Template', 'Severity', 'Title', 'Description', 'CVE']
-        elif mod == 'openvas_scan':
-            headers = ['Target', 'Scan Date', 'Host', 'Port', 'Severity', 'CVSS', 'Title', 'Solution']
-        else:
-            headers = ['Target', 'Scan Date', 'URL', 'Severity', 'Title', 'Description', 'Recommendation', 'Status']
-
-        ws = all_tools_wb.create_sheet(sheet_name)
-        h_fill = PatternFill('solid', fgColor=fill_color)
-        h_font = Font(bold=True, color='FFFFFFFF', size=10)
-        for col, h in enumerate(headers, 1):
-            c = ws.cell(row=1, column=col, value=h)
-            c.font = h_font; c.fill = h_fill; c.border = bdr
-            c.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
-
-        for row_i, f in enumerate(mfinds, 2):
-            sev = f.get('severity', 'info').lower()
-            sev_fill = PatternFill('solid', fgColor=SEV_COLORS.get(sev, 'FF546E7A'))
-            sev_font = Font(bold=True, color='FFFFFFFF', size=9)
-
-            if mod == 'directory_enum':
-                row_vals = [
-                    f.get('_target', ''), f.get('_scan_date', ''),
-                    f.get('url', ''), f.get('path', ''),
-                    f.get('status', 200), f.get('size', ''),
-                    f.get('remarks', ''), sev.capitalize(),
-                ]
-            elif mod == 'js_analysis':
-                row_vals = [
-                    f.get('_target', ''), f.get('_scan_date', ''),
-                    f.get('target', ''), f.get('finding_type') or f.get('secret_type', ''),
-                    sev.capitalize(), f.get('matched_value') or f.get('match', '')[:60],
-                    f.get('description', '')[:300], f.get('recommendation', ''),
-                ]
-            elif mod == 'wordpress_scan':
-                row_vals = [
-                    f.get('_target', ''), f.get('_scan_date', ''),
-                    f.get('url') or f.get('target', ''),
-                    f.get('finding_type') or f.get('type', ''),
-                    sev.capitalize(),
-                    f.get('plugin') or f.get('theme') or f.get('version') or f.get('username') or f.get('title', ''),
-                    f.get('description', '')[:300], f.get('recommendation', ''),
-                ]
-            elif mod == 'nmap_scan':
-                row_vals = [
-                    f.get('_target', ''), f.get('_scan_date', ''),
-                    f.get('host', f.get('target', '')), f.get('port', ''),
-                    f.get('protocol', ''), f.get('service', ''),
-                    f.get('state', ''), sev.capitalize(), f.get('description', '')[:200],
-                ]
-            elif mod == 'nuclei':
-                row_vals = [
-                    f.get('_target', ''), f.get('_scan_date', ''),
-                    f.get('url') or f.get('target', ''), f.get('template_id', ''),
-                    sev.capitalize(), f.get('title') or f.get('name', ''),
-                    f.get('description', '')[:300], f.get('cve_ids', ''),
-                ]
-            elif mod == 'openvas_scan':
-                row_vals = [
-                    f.get('_target', ''), f.get('_scan_date', ''),
-                    f.get('host', f.get('target', '')), f.get('port', ''),
-                    sev.capitalize(), f.get('cvss_score', ''),
-                    f.get('title') or f.get('name', ''), f.get('solution', '')[:200],
-                ]
-            else:
-                row_vals = [
-                    f.get('_target', ''), f.get('_scan_date', ''),
-                    f.get('url') or f.get('target', ''), sev.capitalize(),
-                    f.get('title') or f.get('name', ''), f.get('description', '')[:300],
-                    f.get('recommendation', ''), f.get('status', ''),
-                ]
-
-            for col, val in enumerate(row_vals, 1):
-                c = ws.cell(row=row_i, column=col, value=val)
-                c.alignment = Alignment(wrap_text=True, vertical='top')
-                c.border = bdr
-                # Highlight severity column
-                sev_col = 5 if mod in ('directory_enum', 'js_analysis', 'wordpress_scan',
-                                        'nmap_scan', 'nuclei', 'openvas_scan') else 4
-                if col == sev_col:
-                    c.fill = sev_fill; c.font = sev_font
-
-        # Auto-width columns
-        for col in range(1, len(headers) + 1):
-            ws.column_dimensions[get_column_letter(col)].width = 22 if col > 2 else 30
-        ws.row_dimensions[1].height = 20
+    # ── 2. All-tools combined xlsx (one sheet per tool, colour-coded by severity) ─
+    all_tools_wb = _build_all_tools_workbook(all_findings, audit_label, now, date_range_note)
+    by_module_count = len({f.get('module', 'unknown') for f in all_findings})
 
     # Save combined workbook
     combined_name = f'Quarterly_Audit_ALL_{audit_label}_{timestamp}.xlsx'
@@ -3841,7 +4330,7 @@ def api_export_quarterly_audit():
         'filepath':     str(combined_path),
         'findings':     len(all_findings),
         'download_url': f'/api/audit-reports/download/{combined_name}',
-        'label':        f'All Tools — {len(by_module)} sheets',
+        'label':        f'All Tools — {by_module_count} sheets',
     })
 
     return jsonify({
@@ -4319,6 +4808,80 @@ def _load_scan_history_from_disk():
             })
         except Exception:
             pass
+
+
+# ---------------------------------------------------------------------------
+# Dangling DNS / Subdomain Takeover Monitor — dashboard for the
+# dangling_dns_monitor scan module. Purely additive: reads/writes only its
+# own state file (scan_logs/dangling_dns_state.json), never touches any
+# other feature's data or routes.
+# ---------------------------------------------------------------------------
+_DANGLING_DNS_STATE_FILE = os.path.join(_SCAN_LOGS_DIR, 'dangling_dns_state.json')
+
+
+def _load_dangling_dns_state():
+    if not os.path.exists(_DANGLING_DNS_STATE_FILE):
+        return {}
+    try:
+        with open(_DANGLING_DNS_STATE_FILE) as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def _save_dangling_dns_state(state):
+    tmp = _DANGLING_DNS_STATE_FILE + '.tmp'
+    with open(tmp, 'w') as f:
+        json.dump(state, f, indent=2)
+    os.replace(tmp, _DANGLING_DNS_STATE_FILE)
+
+
+@app.route('/dangling-dns')
+def dangling_dns_page():
+    """Dangling DNS / subdomain takeover monitor dashboard."""
+    return render_template('dangling_dns.html')
+
+
+@app.route('/api/dangling-dns')
+def api_dangling_dns_list():
+    """Flatten the per-domain state store into one list for the dashboard."""
+    state = _load_dangling_dns_state()
+    items = []
+    for domain, entries in state.items():
+        for key, finding in entries.items():
+            row = dict(finding)
+            row['domain'] = domain
+            row['key'] = key
+            items.append(row)
+    items.sort(key=lambda r: r.get('last_checked_at', ''), reverse=True)
+    return jsonify({'success': True, 'items': items})
+
+
+@app.route('/api/dangling-dns/update', methods=['POST'])
+def api_dangling_dns_update():
+    """Admin-settable status/notes on one tracked finding. A rescan never
+    overwrites a false_positive call; it can only reopen a record if the
+    same dangling condition is detected again on a later run."""
+    data = request.json or {}
+    domain = (data.get('domain') or '').strip()
+    key = (data.get('key') or '').strip()
+    if not domain or not key:
+        return jsonify({'success': False, 'error': 'domain and key are required'}), 400
+
+    state = _load_dangling_dns_state()
+    entry = state.get(domain, {}).get(key)
+    if not entry:
+        return jsonify({'success': False, 'error': 'Finding not found'}), 404
+
+    if 'status' in data:
+        if data['status'] not in ('open', 'resolved', 'false_positive'):
+            return jsonify({'success': False, 'error': 'Invalid status'}), 400
+        entry['status'] = data['status']
+    if 'notes' in data:
+        entry['notes'] = str(data['notes'])[:2000]
+
+    _save_dangling_dns_state(state)
+    return jsonify({'success': True, 'item': entry})
 
 
 if __name__ == '__main__':

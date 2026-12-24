@@ -1,51 +1,83 @@
-# Environment & Secrets
+# ============================================================================
+# Spybees (HexaVault) — .gitignore
+# ============================================================================
+
+# ── Environment & Secrets ─────────────────────────────────────────────────────
 .env
 *.key
 *.pem
 *.crt
 !nginx/certs/.gitkeep
 
-# Python
+# ── Python ────────────────────────────────────────────────────────────────────
 venv/
 __pycache__/
-*.pyc
+*.py[cod]
 *.pyo
 *.egg-info/
 dist/
 build/
 .eggs/
+*.so
 
-# Runtime files
+# ── Node / React ──────────────────────────────────────────────────────────────
+node_modules/
+ai_copilot/frontend/dist/
+ai_copilot/backend/*.db
+
+# ── Runtime data (generated, not source) ──────────────────────────────────────
 *.log
 *.pid
 *.sock
 
-# Data directories (generated at runtime)
-reports/
-!reports/.gitkeep
-scan_logs/
-!scan_logs/.gitkeep
-uploads/
+frontend/reports/*
 !frontend/reports/.gitkeep
+frontend/scan_logs/*
+!frontend/scan_logs/.gitkeep
+frontend/uploads/*
+!frontend/uploads/.gitkeep
 frontend/audit_reports/
+frontend/bughunter_reports/
 
-# Accidental pip install artifact files
-=*
+# ── Databases ────────────────────────────────────────────────────────────────
+*.db
+*.sqlite
+*.sqlite3
 
-# Docker volumes (if mounted locally)
+# ── Backup files (created by in-place edit tools / scripts) ──────────────────
+*.bak
+*.bak.*
+*.bak_*
+*-backup
+*.pre-*
+*.backup
+
+# ── Sensitive config ──────────────────────────────────────────────────────────
+frontend/config/INITIAL_ADMIN_CREDENTIALS.txt
+frontend/config/users.json
+frontend/bughunter_settings.json
+
+# ── Docker & VM data ──────────────────────────────────────────────────────────
 postgres-data/
 redis-data/
 minio-data/
 openvas-data/
+ollama-data/
 
-# OS files
+# ── Accidental pip install artifacts ─────────────────────────────────────────
+=*
+
+# ── macOS ─────────────────────────────────────────────────────────────────────
 .DS_Store
 Thumbs.db
 
-# IDE / Editor
+# ── IDE / Editor ──────────────────────────────────────────────────────────────
 .vscode/
 .idea/
 *.swp
 *.swo
 *~
 .claude/
+
+# ── Setup notes (machine-specific) ───────────────────────────────────────────
+SETUP_PROGRESS.md

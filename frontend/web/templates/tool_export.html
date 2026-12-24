@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Tool Export - Spybees{% endblock %}
+{% block title %}Tool Export - SpyBees{% endblock %}
 
 {% block content %}
 <style>
@@ -60,12 +60,18 @@
             <i class="bi bi-file-earmark-spreadsheet" style="color:var(--accent);"></i> Tool-wise Export
         </h1>
         <p style="margin:4px 0 0; color:var(--text-muted); font-size:13px;">
-            Download CSV results per security tool — across all scanned targets.
+            Download results per security tool — across all scanned targets. CSV is plain data (no
+            cell colours, by design of the format); pick Excel for the same data with severity colour-coding.
         </p>
     </div>
-    <a href="/api/export/all-tools-csv" class="export-btn" style="font-size:14px; padding:10px 20px;">
-        <i class="bi bi-download"></i> Export All Tools (Combined CSV)
-    </a>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a href="/api/export/all-tools-csv" id="allToolsCsvLink" class="export-btn-outline" style="font-size:14px; padding:10px 20px;">
+            <i class="bi bi-filetype-csv"></i> All Tools — CSV
+        </a>
+        <a href="/api/export/all-tools-xlsx" id="allToolsXlsxLink" class="export-btn" style="font-size:14px; padding:10px 20px;">
+            <i class="bi bi-file-earmark-excel"></i> All Tools — Excel (colored)
+        </a>
+    </div>
 </div>
 
 <!-- Stopped / incomplete scans resume panel -->
@@ -126,6 +132,28 @@
     </div>
 </div>
 
+<!-- Filter by audit profile (Q1/Q2/…) -->
+<div style="background:var(--card-bg);border:1px solid var(--border-color);border-radius:10px;
+            padding:14px 18px;margin-bottom:18px;">
+    <div style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;
+                letter-spacing:.6px;margin-bottom:8px;">
+        <i class="bi bi-collection-fill" style="color:var(--accent);"></i> Filter by Audit Profile
+        <span style="font-size:10px;font-weight:400;color:var(--text-muted);margin-left:6px;">
+            — export only one quarter's results (combinable with the file filter above)
+        </span>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <select id="profileSelect" onchange="handleProfileSelect()"
+            style="background:var(--bg-main);border:1px solid var(--border-color);border-radius:7px;
+                   padding:7px 12px;font-size:13px;color:var(--text-main);cursor:pointer;min-width:260px;">
+            <option value="">All audit periods (combined)</option>
+            {% for p in audit_profiles %}
+            <option value="{{ p.id }}">{{ p.label }} ({{ p.start_date }} → {{ p.end_date }}){% if p.status == 'closed' %} · closed{% endif %}</option>
+            {% endfor %}
+        </select>
+    </div>
+</div>
+
 <!-- Search + refresh -->
 <div style="display:flex; align-items:center; gap:12px; margin-bottom:18px;">
     <input id="searchBox" type="text" placeholder="&#128269; Search tool..." oninput="filterTools()">
@@ -139,6 +167,7 @@
     <div style="color:var(--text-muted); font-size:13px;">Loading tool data…</div>
 </div>
 
+<script src="{{ url_for('static', filename='js/search-sort.js') }}"></script>
 <script>
 const TOOL_ICONS = {
     nmap_scan:        'bi-diagram-3',
@@ -175,6 +204,24 @@ const SEV_COLORS = {
 let _allTools  = [];
 let _bulkJobs  = [];
 let _activeBid = '';   // currently selected bulk job id
+let _activeProfileId = '';   // currently selected audit profile id
+
+function _exportParams() {
+    const params = new URLSearchParams();
+    if (_activeBid)       params.set('bulk_id', _activeBid);
+    if (_activeProfileId) params.set('audit_profile_id', _activeProfileId);
+    return params.toString();
+}
+
+function handleProfileSelect() {
+    _activeProfileId = document.getElementById('profileSelect').value;
+    const qs = _exportParams();
+    document.getElementById('allToolsCsvLink').href =
+        '/api/export/all-tools-csv' + (qs ? '?' + qs : '');
+    document.getElementById('allToolsXlsxLink').href =
+        '/api/export/all-tools-xlsx' + (qs ? '?' + qs : '');
+    loadTools();
+}
 
 async function loadBulkJobs() {
     try {
@@ -224,9 +271,8 @@ function clearFileFilter() {
 async function loadTools() {
     const grid = document.getElementById('toolGrid');
     grid.innerHTML = '<div style="color:var(--text-muted);font-size:13px;">Loading…</div>';
-    const url = _activeBid
-        ? `/api/export/tools?bulk_id=${encodeURIComponent(_activeBid)}`
-        : '/api/export/tools';
+    const qs  = _exportParams();
+    const url = '/api/export/tools' + (qs ? '?' + qs : '');
     try {
         const res  = await fetch(url);
         const data = await res.json();
@@ -247,9 +293,9 @@ function renderTools(tools) {
     grid.innerHTML = tools.map(t => {
         const icon  = TOOL_ICONS[t.module] || 'bi-tools';
         const label = t.module.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-        const csvUrl = _activeBid
-            ? `/api/export/tool-csv/${t.module}?bulk_id=${encodeURIComponent(_activeBid)}`
-            : `/api/export/tool-csv/${t.module}`;
+        const _qs   = _exportParams();
+        const csvUrl  = `/api/export/tool-csv/${t.module}`  + (_qs ? `?${_qs}` : '');
+        const xlsxUrl = `/api/export/tool-xlsx/${t.module}` + (_qs ? `?${_qs}` : '');
         return `
         <div class="tool-card" data-module="${t.module}">
             <div style="display:flex; align-items:center; gap:14px; flex:1;">
@@ -267,12 +313,21 @@ function renderTools(tools) {
                 </div>
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-                <a href="${csvUrl}" class="export-btn" download>
-                    <i class="bi bi-filetype-csv"></i> Export CSV
+                <a href="${csvUrl}" class="export-btn-outline" download>
+                    <i class="bi bi-filetype-csv"></i> CSV
+                </a>
+                <a href="${xlsxUrl}" class="export-btn" download title="Same data, coloured by severity">
+                    <i class="bi bi-file-earmark-excel"></i> Excel (colored)
                 </a>
             </div>
         </div>`;
     }).join('');
+    if (window.wbInitCardSearch && !window.__wbToolCardsInit) {
+        window.__wbToolCardsInit = true;
+        wbInitCardSearch('.tool-card', null, { pageSize: 10 });
+    } else if (window.wbRefreshPagination) {
+        wbRefreshPagination('.tool-card');
+    }
 }
 
 function filterTools() {
@@ -394,6 +449,22 @@ async function resumeFromExport(bulkId, btn) {
 function escHtml(str) {
     return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
+
+// Preselect audit profile from URL (e.g. linked from Profile Management)
+(function() {
+    const preselect = new URLSearchParams(window.location.search).get('audit_profile_id');
+    if (preselect) {
+        const sel = document.getElementById('profileSelect');
+        if ([...sel.options].some(o => o.value === preselect)) {
+            sel.value = preselect;
+            _activeProfileId = preselect;
+            document.getElementById('allToolsCsvLink').href =
+                '/api/export/all-tools-csv?' + _exportParams();
+            document.getElementById('allToolsXlsxLink').href =
+                '/api/export/all-tools-xlsx?' + _exportParams();
+        }
+    }
+})();
 
 loadBulkJobs().then(() => loadTools());
 

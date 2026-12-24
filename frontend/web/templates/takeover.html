@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Subdomain Takeover — Spybees{% endblock %}
+{% block title %}Subdomain Takeover — SpyBees{% endblock %}
 {% block topbar_icon %}flag-fill{% endblock %}
 {% block topbar_title %}Subdomain Takeover Detection{% endblock %}
 
@@ -109,7 +109,9 @@
     </div>
 </div>
 
+<script src="{{ url_for('static', filename='js/search-sort.js') }}"></script>
 <script>
+if (window.wbInitTableSearchSort) wbInitTableSearchSort('tkTable', null, { pageSize: 10 });
 let _allResults = [];
 
 async function loadResults() {
@@ -187,6 +189,7 @@ function renderTable(results) {
             <td style="color:var(--text-muted);font-size:12px;">${escHtml(r.scan_date || '—')}</td>
         </tr>`;
     }).join('');
+    if (window.wbRefreshPagination) wbRefreshPagination('tkTable');
 }
 
 function showError(msg) {

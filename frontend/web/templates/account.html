@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}My Account — SpyBees{% endblock %}
+{% block topbar_icon %}person-circle{% endblock %}
+{% block topbar_title %}My Account{% endblock %}
+
+{% block content %}
+<div class="wb-card" style="max-width:420px;">
+    <div class="wb-card-header"><h5><i class="bi bi-person-circle"></i> {{ user.username }}</h5></div>
+    <div class="wb-card-body">
+        <p style="color:var(--text-muted);font-size:13px;">Role: <strong style="color:var(--text-main);">{{ role.name if role else '—' }}</strong></p>
+
+        {% if error %}<div class="wb-alert wb-alert-danger">{{ error }}</div>{% endif %}
+        {% if success %}<div class="wb-alert wb-alert-success">{{ success }}</div>{% endif %}
+        {% if user.must_change_password %}
+        <div class="wb-alert wb-alert-warning">You are using a temporary password — please change it now.</div>
+        {% endif %}
+
+        <form method="POST">
+            <div class="mb-3">
+                <label class="form-label">Current Password</label>
+                <input type="password" name="current_password" class="form-control" required>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">New Password</label>
+                <input type="password" name="new_password" class="form-control" minlength="8" required>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Confirm New Password</label>
+                <input type="password" name="confirm_password" class="form-control" minlength="8" required>
+            </div>
+            <button type="submit" class="btn-wb"><i class="bi bi-key-fill"></i> Update Password</button>
+        </form>
+    </div>
+</div>
+{% endblock %}

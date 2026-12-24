@@ -1,0 +1,364 @@
+{% extends "base.html" %}
+{% block title %}Profile Management — SpyBees{% endblock %}
+{% block topbar_icon %}collection-fill{% endblock %}
+{% block topbar_title %}Profile Management{% endblock %}
+
+{% block content %}
+<style>
+.profile-card-wrap {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 20px 22px;
+    margin-bottom: 16px;
+    transition: border-color .2s;
+}
+.profile-card-wrap:hover { border-color: var(--accent); }
+.profile-card-wrap.closed { opacity: .68; }
+.pcw-status {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 3px 10px;
+    border-radius: 20px;
+    text-transform: uppercase;
+    letter-spacing: .5px;
+}
+.pcw-status.open   { background: rgba(34,197,94,.12); color: #22c55e; }
+.pcw-status.closed { background: rgba(107,114,128,.15); color: #6b7280; }
+.pcw-running {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11px; font-weight: 700; color: #a78bfa;
+    background: rgba(124,58,237,.1); border: 1px solid rgba(124,58,237,.3);
+    border-radius: 20px; padding: 3px 10px; margin-left: 6px;
+}
+.pcw-running .dot {
+    width: 6px; height: 6px; border-radius: 50%; background: #a78bfa;
+    animation: pcwPulse 1.4s infinite;
+}
+@keyframes pcwPulse { 0%,100% { opacity: 1; } 50% { opacity: .3; } }
+.pcw-stat { text-align: center; }
+.pcw-stat .n { font-size: 1.25rem; font-weight: 800; color: var(--text-main); }
+.pcw-stat .l { font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .4px; }
+.pcw-sev-bar { display: flex; height: 6px; border-radius: 4px; overflow: hidden; margin-top: 10px; background: rgba(0,0,0,.06); }
+.pcw-btn {
+    font-size: 12px; font-weight: 600; padding: 6px 13px; border-radius: 7px;
+    border: 1.5px solid var(--border-color); color: var(--text-main); text-decoration: none;
+    display: inline-flex; align-items: center; gap: 5px; cursor: pointer; background: transparent;
+    transition: all .15s;
+}
+.pcw-btn:hover { border-color: var(--accent); color: var(--accent); }
+.pcw-btn.primary { background: linear-gradient(135deg, var(--accent) 0%, #5b21b6 100%); border: none; color: #fff; }
+.pcw-btn.primary:hover { opacity: .88; color: #fff; }
+.pcw-btn.danger:hover { border-color: #ef4444; color: #ef4444; }
+.pcw-bundle-area {
+    margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border-color);
+    display: none;
+}
+.pcw-bundle-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 6px 0; font-size: 12px;
+}
+#newProfileForm {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 20px 22px;
+    margin-bottom: 24px;
+    display: none;
+}
+#newProfileForm input {
+    background: var(--bg-main,#f0f2f8); border: 1px solid var(--border-color);
+    border-radius: 7px; padding: 7px 12px; font-size: 13px; color: var(--text-main);
+}
+</style>
+
+<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:20px;">
+    <div>
+        <h1 style="margin:0;font-size:1.6rem;font-weight:800;">
+            <i class="bi bi-collection-fill" style="color:var(--accent);"></i> Profile Management
+        </h1>
+        <p style="margin:4px 0 0;color:var(--text-muted);font-size:13px;">
+            Group scans into audit periods (Q1, Q2, …) so results, exports and dashboards never mix quarters.
+            <span id="liveUpdatedNote" style="color:var(--text-muted);"></span>
+        </p>
+    </div>
+    <button class="pcw-btn primary" onclick="toggleNewProfileForm()">
+        <i class="bi bi-plus-lg"></i> New Profile
+    </button>
+</div>
+
+<!-- New profile form -->
+<div id="newProfileForm">
+    <h5 style="font-weight:700;font-size:14px;margin-bottom:14px;">Create Audit Profile</h5>
+    <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end;">
+        <div>
+            <label style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.5px;display:block;margin-bottom:4px;">Label</label>
+            <input type="text" id="npLabel" placeholder="e.g. Q1_2026" style="width:170px;">
+        </div>
+        <div>
+            <label style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.5px;display:block;margin-bottom:4px;">Start Date</label>
+            <input type="date" id="npStart">
+        </div>
+        <div>
+            <label style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.5px;display:block;margin-bottom:4px;">End Date</label>
+            <input type="date" id="npEnd">
+        </div>
+        <div style="display:flex;gap:8px;">
+            <button class="pcw-btn" onclick="quickFillQuarter('q1')">Q1</button>
+            <button class="pcw-btn" onclick="quickFillQuarter('q2')">Q2</button>
+            <button class="pcw-btn" onclick="quickFillQuarter('q3')">Q3</button>
+            <button class="pcw-btn" onclick="quickFillQuarter('q4')">Q4</button>
+        </div>
+        <button class="pcw-btn primary" onclick="createProfile()">
+            <i class="bi bi-check-lg"></i> Create
+        </button>
+        <button class="pcw-btn" onclick="toggleNewProfileForm()">Cancel</button>
+    </div>
+    <div id="npError" style="color:#ef4444;font-size:12px;margin-top:10px;display:none;"></div>
+</div>
+
+<!-- Profile cards — rendered by JS (renderProfiles) from server-embedded data on
+     first paint, then kept live by polling. Single render path, no markup drift. -->
+<div id="profileList"></div>
+
+<script src="{{ url_for('static', filename='js/search-sort.js') }}"></script>
+<script>
+const INITIAL_PROFILES = {{ profiles|tojson }};
+const TODAY = {{ today|tojson }};
+
+function escHtml(str) {
+    return String(str == null ? '' : str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function toggleNewProfileForm() {
+    const f = document.getElementById('newProfileForm');
+    f.style.display = (f.style.display === 'none' || !f.style.display) ? 'block' : 'none';
+}
+
+function quickFillQuarter(q) {
+    const year = new Date().getFullYear();
+    const ranges = {
+        q1: [`${year}-01-01`, `${year}-03-31`],
+        q2: [`${year}-04-01`, `${year}-06-30`],
+        q3: [`${year}-07-01`, `${year}-09-30`],
+        q4: [`${year}-10-01`, `${year}-12-31`],
+    };
+    const [from, to] = ranges[q];
+    document.getElementById('npStart').value = from;
+    document.getElementById('npEnd').value   = to;
+    if (!document.getElementById('npLabel').value.trim()) {
+        document.getElementById('npLabel').value = `${q.toUpperCase()}_${year}`;
+    }
+}
+
+async function createProfile() {
+    const label = document.getElementById('npLabel').value.trim();
+    const start = document.getElementById('npStart').value;
+    const end   = document.getElementById('npEnd').value;
+    const errEl = document.getElementById('npError');
+    errEl.style.display = 'none';
+
+    if (!label || !start || !end) {
+        errEl.textContent = 'Label, start date and end date are all required.';
+        errEl.style.display = 'block';
+        return;
+    }
+
+    try {
+        const res  = await fetch('/api/audit-profiles', {
+            method:  'POST',
+            headers: {'Content-Type': 'application/json'},
+            body:    JSON.stringify({label, start_date: start, end_date: end}),
+        });
+        const data = await res.json();
+        if (!data.success) {
+            errEl.textContent = data.error || 'Failed to create profile';
+            errEl.style.display = 'block';
+            return;
+        }
+        toggleNewProfileForm();
+        document.getElementById('npLabel').value = '';
+        await refreshProfiles();
+    } catch (e) {
+        errEl.textContent = 'Request failed: ' + e.message;
+        errEl.style.display = 'block';
+    }
+}
+
+async function closeProfile(id) {
+    if (!confirm('Close this profile? New scans will no longer default to it (you can still pick it manually or reopen it).')) return;
+    await fetch(`/api/audit-profiles/${id}/close`, {method: 'POST'});
+    await refreshProfiles();
+}
+
+async function reopenProfile(id) {
+    await fetch(`/api/audit-profiles/${id}/reopen`, {method: 'POST'});
+    await refreshProfiles();
+}
+
+async function deleteProfile(id, label) {
+    if (!confirm(`Delete profile "${label}"? Past scans already tagged with it keep their data — this only removes the profile from this list.`)) return;
+    await fetch(`/api/audit-profiles/${id}`, {method: 'DELETE'});
+    await refreshProfiles();
+}
+
+// ── Report bundle (folds the old standalone Quarterly Audit page in) ────────
+async function toggleBundleArea(id) {
+    const area = document.getElementById('bundle-' + id);
+    if (!area) return;
+    area.style.display = area.style.display === 'none' ? 'block' : 'none';
+}
+
+// Bundle results must survive the 6s live-poll re-render (which rebuilds the
+// whole card list) — keyed by profile id, restored onto the fresh DOM each time.
+const _bundleState = {};
+
+function _bundleAreaHtml(id) {
+    const st = _bundleState[id];
+    return st ? st.html : '';
+}
+
+async function generateBundle(id, label, btn) {
+    const area = document.getElementById('bundle-' + id);
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Generating…'; }
+    const loadingHtml = '<div style="font-size:12px;color:var(--text-muted);">Generating xlsx reports for ' + escHtml(label) + '…</div>';
+    if (area) { area.style.display = 'block'; area.innerHTML = loadingHtml; }
+    _bundleState[id] = { html: loadingHtml };
+    try {
+        const res  = await fetch('/api/export/quarterly-audit', {
+            method:  'POST',
+            headers: {'Content-Type': 'application/json'},
+            body:    JSON.stringify({profile_id: id}),
+        });
+        const data = await res.json();
+        const html = !data.success
+            ? `<div style="color:#ef4444;font-size:12px;">${escHtml(data.error || 'Failed to generate reports')}</div>`
+            : data.reports.map(r => `
+                <div class="pcw-bundle-row">
+                    <span><i class="bi bi-file-earmark-excel" style="color:#22c55e;"></i> ${escHtml(r.filename)}
+                        <span style="color:var(--text-muted);">(${r.findings} findings)</span></span>
+                    <a href="${escHtml(r.download_url)}" class="pcw-btn" download><i class="bi bi-download"></i> Download</a>
+                </div>`).join('');
+        _bundleState[id] = { html };
+        const freshArea = document.getElementById('bundle-' + id);
+        if (freshArea) { freshArea.style.display = 'block'; freshArea.innerHTML = html; }
+    } catch (e) {
+        const html = `<div style="color:#ef4444;font-size:12px;">Request failed: ${escHtml(e.message)}</div>`;
+        _bundleState[id] = { html };
+        const freshArea = document.getElementById('bundle-' + id);
+        if (freshArea) { freshArea.style.display = 'block'; freshArea.innerHTML = html; }
+    } finally {
+        const freshBtn = document.querySelector(`[onclick^="generateBundle('${id}'"]`);
+        if (freshBtn) { freshBtn.disabled = false; freshBtn.innerHTML = '<i class="bi bi-file-earmark-excel"></i> Generate Report Bundle'; }
+    }
+}
+
+// ── Card rendering (used by the live poll refresh) ───────────────────────
+function severityBar(sev) {
+    const parts = [];
+    if (sev.critical) parts.push(`<div style="flex:${sev.critical};background:#d32f2f;"></div>`);
+    if (sev.high)     parts.push(`<div style="flex:${sev.high};background:#f57c00;"></div>`);
+    if (sev.medium)   parts.push(`<div style="flex:${sev.medium};background:#f9a825;"></div>`);
+    if (sev.low)      parts.push(`<div style="flex:${sev.low};background:#1565c0;"></div>`);
+    if (sev.info)     parts.push(`<div style="flex:${sev.info};background:#546e7a;"></div>`);
+    return parts.length ? `<div class="pcw-sev-bar">${parts.join('')}</div>` : '';
+}
+
+function cardHtml(p) {
+    const isCurrent = p.status === 'open' && p.start_date <= TODAY && TODAY <= p.end_date;
+    const critHigh = (p.stats.severity.critical || 0) + (p.stats.severity.high || 0);
+    const running = p.running || {count: 0, targets: []};
+    return `
+    <div class="profile-card-wrap ${p.status === 'closed' ? 'closed' : ''}">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px;">
+            <div>
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                    <h5 style="font-weight:800;font-size:16px;margin:0;">${escHtml(p.label)}</h5>
+                    <span class="pcw-status ${p.status}">${escHtml(p.status)}</span>
+                    ${running.count ? `<span class="pcw-running"><span class="dot"></span>${running.count} scan${running.count!==1?'s':''} running now</span>` : ''}
+                </div>
+                <div style="font-size:12px;color:var(--text-muted);margin-top:4px;">
+                    <i class="bi bi-calendar-range"></i> ${escHtml(p.start_date)} &nbsp;→&nbsp; ${escHtml(p.end_date)}
+                    ${isCurrent ? '<span style="color:#22c55e;font-weight:700;margin-left:6px;">● current period</span>' : ''}
+                </div>
+                ${running.count ? `<div style="font-size:11px;color:#a78bfa;margin-top:4px;">${running.targets.map(escHtml).join(', ')}${running.count > running.targets.length ? '…' : ''}</div>` : ''}
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <a href="/scan/new?audit_profile_id=${p.id}" class="pcw-btn primary">
+                    <i class="bi bi-play-fill"></i> Start Scanning
+                </a>
+                <a href="/visualizations?audit_profile_id=${p.id}" class="pcw-btn">
+                    <i class="bi bi-bar-chart-line-fill"></i> Dashboard
+                </a>
+                <a href="/findings?audit_profile_id=${p.id}" class="pcw-btn">
+                    <i class="bi bi-shield-exclamation"></i> Findings
+                </a>
+                <!-- === bughunter_addon profile-btn v4 begin === -->
+                <a href="/hunter?profile_id=${p.id}&autorun=1#analyze" class="pcw-btn"
+                   title="Run Hunter brief on this profile (Foundation-Sec-8B)">
+                    <i class="bi bi-magic"></i> Brief AI
+                </a>
+                <!-- === bughunter_addon profile-btn v4 end === -->                <a href="/profiles/${p.id}/export" class="pcw-btn">
+                    <i class="bi bi-file-earmark-spreadsheet"></i> Export
+                </a>
+                ${p.status === 'open'
+                    ? `<button class="pcw-btn" onclick="closeProfile('${p.id}')"><i class="bi bi-lock-fill"></i> Close</button>`
+                    : `<button class="pcw-btn" onclick="reopenProfile('${p.id}')"><i class="bi bi-unlock-fill"></i> Reopen</button>`}
+                <button class="pcw-btn danger" onclick="deleteProfile('${p.id}', '${escHtml(p.label)}')"><i class="bi bi-trash"></i></button>
+            </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:16px;max-width:480px;">
+            <div class="pcw-stat"><div class="n">${p.stats.domains}</div><div class="l">Domains</div></div>
+            <div class="pcw-stat"><div class="n">${p.stats.scans}</div><div class="l">Scans</div></div>
+            <div class="pcw-stat"><div class="n">${p.stats.findings}</div><div class="l">Findings</div></div>
+            <div class="pcw-stat"><div class="n" style="color:${critHigh ? '#ef4444' : '#22c55e'};">${critHigh}</div><div class="l">Crit+High</div></div>
+        </div>
+        ${severityBar(p.stats.severity)}
+
+        <div style="margin-top:14px;display:flex;gap:8px;">
+            <button class="pcw-btn" onclick="generateBundle('${p.id}', '${escHtml(p.label)}', this)">
+                <i class="bi bi-file-earmark-excel"></i> Generate Report Bundle
+            </button>
+            <span style="font-size:11px;color:var(--text-muted);align-self:center;">
+                One click — WPScan / Dirsearch / JS-Disclosure + all-tools xlsx, scoped to this quarter only.
+            </span>
+        </div>
+        <div class="pcw-bundle-area" id="bundle-${p.id}" style="${_bundleState[p.id] ? 'display:block;' : ''}">${_bundleAreaHtml(p.id)}</div>
+    </div>`;
+}
+
+function renderProfiles(profiles) {
+    const list = document.getElementById('profileList');
+    if (!profiles.length) {
+        list.innerHTML = `<div style="color:var(--text-muted);font-size:13px;padding:30px 0;text-align:center;">
+            <i class="bi bi-inbox" style="font-size:22px;display:block;margin-bottom:8px;"></i>
+            No audit profiles yet. Create one (e.g. "Q1_2026") to start grouping scans by quarter.
+        </div>`;
+        return;
+    }
+    const sorted = [...profiles].sort((a, b) => (b.start_date || '').localeCompare(a.start_date || ''));
+    list.innerHTML = sorted.map(cardHtml).join('');
+    if (window.wbInitCardSearch && !window.__wbProfileCardsInit) {
+        window.__wbProfileCardsInit = true;
+        wbInitCardSearch('.profile-card-wrap', null, { pageSize: 10 });
+    } else if (window.wbRefreshPagination) {
+        wbRefreshPagination('.profile-card-wrap');
+    }
+}
+
+// ── Live polling — keeps stats/running-scan badges fresh without a reload ──
+async function refreshProfiles() {
+    try {
+        const res  = await fetch('/api/audit-profiles?stats=1');
+        const data = await res.json();
+        if (!data.success) return;
+        renderProfiles(data.profiles);
+        document.getElementById('liveUpdatedNote').textContent = '· updated ' + new Date().toLocaleTimeString();
+    } catch (e) { /* keep showing last known state on a network hiccup */ }
+}
+
+renderProfiles(INITIAL_PROFILES);
+setInterval(refreshProfiles, 6000);
+</script>
+{% endblock %}

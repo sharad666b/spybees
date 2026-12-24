@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login — SpyBees</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --accent:       #7c3aed;
+            --accent-light: #a78bfa;
+            --accent-blue:  #3b82f6;
+            --accent-glow:  rgba(124, 58, 237, .5);
+
+            --bg-0:      #060410;
+            --bg-1:      #0b0818;
+            --panel:     rgba(18, 14, 34, .55);
+            --panel-solid: rgba(15, 11, 28, .88);
+            --border:    rgba(167, 139, 250, .22);
+            --border-2:  rgba(255, 255, 255, .09);
+            --text:      #f5f4fc;
+            --text-dim:  rgba(230, 228, 245, .6);
+            --text-dim2: rgba(230, 228, 245, .4);
+            --node-bg:   rgba(20, 16, 38, .82);
+        }
+        html[data-theme="light"] {
+            --bg-0:      #eef0fa;
+            --bg-1:      #e4e7f7;
+            --panel:     rgba(255, 255, 255, .68);
+            --panel-solid: rgba(255, 255, 255, .92);
+            --border:    rgba(124, 58, 237, .18);
+            --border-2:  rgba(30, 30, 60, .08);
+            --text:      #17172c;
+            --text-dim:  rgba(23, 23, 44, .62);
+            --text-dim2: rgba(23, 23, 44, .42);
+            --node-bg:   rgba(255, 255, 255, .88);
+        }
+
+        * { box-sizing: border-box; }
+        html, body {
+            margin: 0; height: 100%;
+            font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+            background: var(--bg-0);
+            color: var(--text);
+            overflow: hidden;                 /* no page scroll, ever */
+        }
+        a { color: inherit; }
+
+        /* ── Ambient background ───────────────────────────────────────── */
+        .bg {
+            position: fixed; inset: 0; z-index: 0;
+            background:
+                radial-gradient(ellipse 850px 600px at 14% 6%,  rgba(124,58,237,.24), transparent 60%),
+                radial-gradient(ellipse 900px 700px at 62% 45%, rgba(59,130,246,.14), transparent 62%),
+                radial-gradient(ellipse 1200px 900px at 50% 50%, var(--bg-1), var(--bg-0) 78%);
+        }
+        .bg-grid {
+            position: fixed; inset: 0; z-index: 0;
+            background-image:
+                linear-gradient(rgba(124,58,237,.10) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(124,58,237,.10) 1px, transparent 1px);
+            background-size: 46px 46px;
+            -webkit-mask-image: radial-gradient(ellipse 85% 70% at 50% 35%, #000 15%, transparent 80%);
+            mask-image: radial-gradient(ellipse 85% 70% at 50% 35%, #000 15%, transparent 80%);
+            animation: gridDrift 32s linear infinite;
+        }
+        @keyframes gridDrift { 0% { background-position: 0 0; } 100% { background-position: 46px 92px; } }
+
+        /* ── Shell — locked to the viewport ──────────────────────────────── */
+        .lp-shell { position: relative; z-index: 2; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+        .lp-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; row-gap: 10px; padding: 20px 40px 0; flex: 0 0 auto; }
+        .lp-brand { display: flex; align-items: center; gap: 13px; }
+        .lp-brand .icon {
+            width: 48px; height: 48px; border-radius: 14px;
+            background: linear-gradient(135deg, var(--accent) 0%, #4c1d95 100%);
+            display: flex; align-items: center; justify-content: center;
+            font-size: 22px; color: #fff; box-shadow: 0 0 18px var(--accent-glow); flex-shrink: 0;
+        }
+        .lp-brand .name { font-size: 23px; font-weight: 800; line-height: 1.1; }
+        .lp-brand .name span { color: var(--accent-light); }
+        .lp-brand .tagline {
+            font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 600;
+            letter-spacing: 2px; color: var(--text-dim2); margin-top: 3px;
+        }
+
+        .lp-header-right { display: flex; align-items: center; gap: 12px; }
+        .lp-theme-toggle {
+            display: flex; align-items: center; gap: 9px;
+            background: var(--panel); border: 1px solid var(--border-2);
+            padding: 8px 15px; border-radius: 30px; font-size: 13px; font-weight: 600; color: var(--text-dim);
+            cursor: pointer; user-select: none;
+        }
+        .switch { position: relative; width: 34px; height: 18px; border-radius: 20px; background: rgba(124,58,237,.35); transition: background .2s; }
+        .switch::after { content:''; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:#fff; transition: transform .2s; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+        html[data-theme="light"] .switch { background: rgba(124,58,237,.28); }
+        html[data-theme="light"] .switch::after { transform: translateX(16px); }
+        html:not([data-theme="light"]) .switch::after { transform: translateX(16px); background: var(--accent-light); }
+
+        .lp-lang {
+            background: var(--panel); border: 1px solid var(--border-2); color: var(--text-dim);
+            padding: 8px 13px; border-radius: 30px; font-size: 13px; font-weight: 600;
+            display: flex; align-items: center; gap: 6px; appearance: none; cursor: pointer;
+        }
+
+        /* ── Main 3-zone layout ───────────────────────────────────────── */
+        .lp-main {
+            flex: 1 1 auto; min-height: 0;
+            display: grid;
+            grid-template-columns: minmax(260px, 0.85fr) minmax(320px, 1.25fr) minmax(340px, 430px);
+            align-items: center; gap: 20px;
+            padding: 8px 40px; max-width: 1680px; margin: 0 auto; width: 100%;
+            overflow: hidden;
+        }
+
+        /* Left column */
+        .lp-kicker { font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 600; letter-spacing: 3px; color: var(--text-dim2); text-transform: uppercase; margin-bottom: 12px; }
+        .lp-headline { font-size: clamp(28px, 5.4vh, 46px); font-weight: 800; line-height: 1.08; margin: 0 0 14px; }
+        .lp-headline .grad { background: linear-gradient(90deg, var(--accent-light), var(--accent-blue)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+        .lp-sub { color: var(--text-dim); font-size: 15px; line-height: 1.55; max-width: 420px; margin-bottom: 22px; }
+
+        .lp-features { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; max-width: 460px; margin-bottom: 22px; }
+        .lp-feat { display: flex; gap: 12px; align-items: flex-start; }
+        .lp-feat .fi {
+            width: 38px; height: 38px; border-radius: 11px; flex-shrink: 0;
+            background: rgba(124,58,237,.14); border: 1px solid var(--border);
+            display: flex; align-items: center; justify-content: center; color: var(--accent-light); font-size: 17px;
+        }
+        .lp-feat h6 { margin: 0; font-size: 14.5px; font-weight: 700; color: var(--text); }
+        .lp-feat p { margin: 0; font-size: 12.5px; color: var(--text-dim2); line-height: 1.35; }
+
+        .lp-quote { border-left: 3px solid var(--accent); padding-left: 16px; max-width: 420px; }
+        .lp-quote blockquote { margin: 0 0 6px; font-size: 16px; font-style: italic; font-weight: 600; color: var(--text); line-height: 1.4; }
+        .lp-quote .tags { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; font-weight: 600; letter-spacing: 1.4px; color: var(--text-dim2); }
+
+        /* Center: tool-orbit diagram — kept narrower than its grid cell so the
+           tool-name labels around the ring have room and never get clipped
+           by the neighbouring columns. */
+        .lp-orbit { position: relative; justify-self: center; width: clamp(240px, 21vw, 320px); aspect-ratio: 1/1; }
+        .orbit-ring { position: absolute; top: 50%; left: 50%; border-radius: 50%; border: 1px dashed rgba(124,58,237,.32); transform: translate(-50%,-50%); }
+        .orbit-hub {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+            width: 34%; height: 34%; border-radius: 50%;
+            background: radial-gradient(circle at 35% 30%, rgba(167,139,250,.5), rgba(76,29,149,.65) 55%, rgba(10,10,25,.92) 100%);
+            display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+            box-shadow: 0 0 46px 8px var(--accent-glow), inset 0 0 24px rgba(0,0,0,.3);
+            border: 1px solid rgba(255,255,255,.12);
+        }
+        .orbit-hub .hub-icon {
+            width: 30%; aspect-ratio: 1/1; border-radius: 26%;
+            background: linear-gradient(135deg, var(--accent) 0%, #4c1d95 100%);
+            display: flex; align-items: center; justify-content: center; color: #fff;
+            font-size: clamp(18px, 2.6vw, 26px); margin-bottom: 8px;
+            box-shadow: 0 0 16px var(--accent-glow);
+        }
+        .orbit-hub .hub-name { font-size: clamp(15px, 1.9vw, 19px); font-weight: 800; color: #fff; }
+        .orbit-hub .hub-name span { color: var(--accent-light); }
+        .orbit-hub .hub-cap { font-size: clamp(9.5px, 1.1vw, 11.5px); color: rgba(255,255,255,.68); margin-top: 3px; line-height: 1.3; max-width: 88%; }
+
+        /* Animated "alive" rings + sparkle particles around the hub */
+        .hub-spin-ring {
+            position: absolute; top: 50%; left: 50%; border-radius: 50%;
+            border: 2px solid transparent; pointer-events: none;
+        }
+        .hub-spin-ring.r1 {
+            width: 40%; height: 40%; transform: translate(-50%,-50%) rotate(0deg);
+            border-top-color: rgba(196,181,253,.95); border-right-color: rgba(96,165,250,.55);
+            animation: hubSpin 4.5s linear infinite;
+            filter: drop-shadow(0 0 5px rgba(167,139,250,.7));
+        }
+        .hub-spin-ring.r2 {
+            width: 47%; height: 47%; transform: translate(-50%,-50%) rotate(0deg);
+            border-bottom-color: rgba(96,165,250,.7); border-left-color: rgba(167,139,250,.4);
+            animation: hubSpin 7s linear infinite reverse;
+        }
+        @keyframes hubSpin { to { transform: translate(-50%,-50%) rotate(360deg); } }
+
+        .hub-spark {
+            position: absolute; border-radius: 50%; background: #ece5ff;
+            box-shadow: 0 0 7px 2px rgba(196,181,253,.9);
+            animation: hubSparkle 2.4s ease-in-out infinite;
+        }
+        @keyframes hubSparkle { 0%, 100% { opacity: .15; transform: scale(.6); } 50% { opacity: 1; transform: scale(1); } }
+
+        .orbit-node {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+            width: 32px; height: 32px; border-radius: 9px;
+            background: var(--node-bg); border: 1px solid var(--border-2);
+            display: flex; align-items: center; justify-content: center; font-size: 15px;
+            box-shadow: 0 3px 10px rgba(0,0,0,.35);
+        }
+        .orbit-label {
+            position: absolute; top: 50%; left: 100%; margin-left: 6px; transform: translateY(-50%);
+            font-size: 11px; font-weight: 600; color: var(--text-dim); white-space: nowrap;
+        }
+        .orbit-label.left { left: auto; right: 100%; margin-left: 0; margin-right: 6px; }
+        .orbit-dot {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+            width: 6px; height: 6px; border-radius: 50%; background: var(--accent-light);
+            box-shadow: 0 0 6px 1.5px rgba(167,139,250,.7);
+        }
+
+        /* Right: login card */
+        .lp-card {
+            background: var(--panel-solid);
+            backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+            border: 1px solid var(--border); border-radius: 22px;
+            padding: 26px 32px 22px;
+            box-shadow: 0 0 0 1px rgba(124,58,237,.05), 0 24px 70px rgba(0,0,0,.5), 0 0 60px -24px var(--accent-glow);
+            position: relative; overflow: hidden;
+        }
+        .lp-card::before {
+            content: ''; position: absolute; top: 0; left: -30%; width: 160%; height: 2px;
+            background: linear-gradient(90deg, transparent, var(--accent-light), transparent);
+            animation: borderSweep 3.4s linear infinite; opacity: .8;
+        }
+        @keyframes borderSweep { 0% { transform: translateX(-25%);} 100% { transform: translateX(25%);} }
+
+        .lp-card-shield {
+            width: 62px; height: 62px; border-radius: 17px; margin: 2px auto 12px;
+            background: linear-gradient(135deg, var(--accent) 0%, #4c1d95 100%);
+            display: flex; align-items: center; justify-content: center;
+            font-size: 28px; color: #fff; box-shadow: 0 0 24px var(--accent-glow);
+        }
+        .lp-card-brand { text-align: center; font-size: 22px; font-weight: 800; margin-bottom: 2px; }
+        .lp-card-brand span { color: var(--accent-light); }
+        .lp-card-tagline { text-align: center; font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: 600; letter-spacing: 2px; color: var(--text-dim2); margin-bottom: 16px; }
+        .lp-card-title { text-align: center; font-size: 20px; font-weight: 800; margin-bottom: 3px; }
+        .lp-card-sub { text-align: center; font-size: 13px; color: var(--text-dim); margin-bottom: 20px; }
+
+        .error-box {
+            display: flex; align-items: flex-start; gap: 8px;
+            background: rgba(239,68,68,.12); border: 1px solid rgba(239,68,68,.3);
+            color: #fca5a5; font-size: 13px; padding: 10px 12px; border-radius: 10px; margin-bottom: 14px;
+        }
+
+        .field { margin-bottom: 14px; }
+        .input-wrap { position: relative; }
+        .input-wrap i.field-icon { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); color: var(--text-dim2); font-size: 16px; pointer-events: none; transition: color .2s; }
+        .input-wrap input {
+            width: 100%; padding: 13px 14px 13px 42px; border-radius: 12px;
+            border: 1px solid var(--border-2); background: rgba(120,120,160,.08);
+            color: var(--text); font-size: 15px; outline: none;
+            transition: border-color .2s, box-shadow .2s, background .2s;
+        }
+        html[data-theme="light"] .input-wrap input { background: rgba(120,120,160,.10); }
+        .input-wrap input::placeholder { color: var(--text-dim2); }
+        .input-wrap input:focus { border-color: var(--accent-light); box-shadow: 0 0 0 3px rgba(124,58,237,.18); }
+        .input-wrap:focus-within i.field-icon { color: var(--accent-light); }
+
+        .toggle-pw { position: absolute; right: 13px; top: 50%; transform: translateY(-50%); background: none; border: none; color: var(--text-dim2); cursor: pointer; font-size: 16px; padding: 3px; }
+        .toggle-pw:hover { color: var(--text-dim); }
+
+        .lp-row { display: flex; align-items: center; justify-content: space-between; margin: 2px 0 16px; font-size: 13.5px; }
+        .lp-remember { display: flex; align-items: center; gap: 7px; color: var(--text-dim); cursor: pointer; user-select: none; }
+        .lp-remember input { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; }
+        .lp-forgot { color: var(--accent-light); text-decoration: none; font-weight: 600; cursor: pointer; background: none; border: none; font-size: 13.5px; padding: 0; }
+        .lp-forgot:hover { text-decoration: underline; }
+        #forgotMsg { display: none; font-size: 12px; color: var(--text-dim2); margin: -8px 0 14px; }
+
+        button.submit-btn {
+            width: 100%; padding: 14px; border: none; border-radius: 12px;
+            background: linear-gradient(135deg, var(--accent) 0%, #5b21b6 100%);
+            color: #fff; font-weight: 700; font-size: 15px; cursor: pointer;
+            display: flex; align-items: center; justify-content: center; gap: 8px;
+            box-shadow: 0 10px 24px -8px var(--accent-glow);
+            transition: transform .15s, box-shadow .15s, opacity .15s;
+        }
+        button.submit-btn:hover { transform: translateY(-1px); opacity: .95; }
+
+        .lp-card-footer { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border-2); text-align: center; font-size: 11.5px; color: var(--text-dim2); line-height: 1.5; }
+        .lp-card-footer i { color: var(--accent-light); margin-right: 4px; }
+
+        /* ── Copyright strip ─────────────────────────────────────────── */
+        .lp-copyright {
+            position: relative; z-index: 2; flex: 0 0 auto;
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 10px 40px; font-size: 12px; color: var(--text-dim2);
+            border-top: 1px solid var(--border-2);
+        }
+        .lp-copyright .links a { margin-left: 16px; text-decoration: none; color: var(--text-dim2); }
+        .lp-copyright .links a:hover { color: var(--text-dim); }
+
+        /* ── Responsive: drop least-essential pieces first so the card
+           always stays fully visible, with no page scroll ─────────────── */
+        @media (max-width: 1180px) {
+            .lp-main { grid-template-columns: 1fr minmax(340px, 430px); }
+            .lp-orbit { display: none; }
+        }
+        @media (max-height: 700px) { .lp-quote { display: none; } }
+        @media (max-height: 560px) { .lp-features { display: none; } .lp-orbit { display: none; } }
+        @media (max-height: 460px) { .lp-copyright { display: none; } }
+        @media (max-width: 760px) {
+            .lp-header { padding: 14px 20px 0; justify-content: center; text-align: center; }
+            .lp-header-right .lp-lang { display: none; }
+            .lp-main { grid-template-columns: 1fr; padding: 10px 20px; }
+            .lp-left-col { display: none; }
+            .lp-copyright { flex-direction: column; gap: 4px; text-align: center; padding: 8px 20px; }
+            .lp-copyright .links { flex-wrap: wrap; justify-content: center; }
+            .lp-copyright .links a { margin: 0 7px; }
+
+            /* Claw back vertical space so the card + footer always fit a
+               phone-height viewport without clipping. */
+            .lp-card { padding: 18px 22px 16px; }
+            .lp-card-shield { width: 50px; height: 50px; margin-bottom: 8px; font-size: 23px; }
+            .lp-card-brand { font-size: 19px; }
+            .lp-card-tagline { margin-bottom: 10px; }
+            .lp-card-title { font-size: 17px; }
+            .lp-card-sub { margin-bottom: 14px; }
+            .field { margin-bottom: 10px; }
+            .input-wrap input { padding: 11px 12px 11px 38px; font-size: 14px; }
+            button.submit-btn { padding: 12px; font-size: 14px; }
+            .lp-card-footer { margin-top: 12px; padding-top: 10px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="bg"></div>
+    <div class="bg-grid"></div>
+
+    <div class="lp-shell">
+        <!-- ── HEADER ──────────────────────────────────────────────────── -->
+        <header class="lp-header">
+            <div class="lp-brand">
+                <div class="icon"><i class="bi bi-shield-lock-fill"></i></div>
+                <div>
+                    <div class="name">Spy<span>Bees</span></div>
+                    <div class="tagline">SECURITY OPERATIONS DASHBOARD</div>
+                </div>
+            </div>
+            <div class="lp-header-right">
+                <div class="lp-theme-toggle" id="themeToggle" onclick="toggleTheme()">
+                    <i id="themeIcon" class="bi bi-brightness-high-fill"></i>
+                    <span id="themeLabel">Dark Mode</span>
+                    <div class="switch"></div>
+                </div>
+                <select class="lp-lang" aria-label="Language">
+                    <option>🌐 English</option>
+                </select>
+            </div>
+        </header>
+
+        <!-- ── MAIN ────────────────────────────────────────────────────── -->
+        <main class="lp-main">
+            <section class="lp-left-col">
+                <div class="lp-kicker">Integrated Security Toolkit</div>
+                <h1 class="lp-headline">Scan Deeper.<br><span class="grad">Stay Ahead.</span></h1>
+                <p class="lp-sub">32+ integrated security tools for vulnerability scanning, directory discovery, and advanced reconnaissance.</p>
+
+                <div class="lp-features">
+                    <div class="lp-feat"><div class="fi"><i class="bi bi-search"></i></div><div><h6>Discover</h6><p>Find Assets &amp; Directories</p></div></div>
+                    <div class="lp-feat"><div class="fi"><i class="bi bi-shield-fill-exclamation"></i></div><div><h6>Scan</h6><p>Identify Vulnerabilities</p></div></div>
+                    <div class="lp-feat"><div class="fi"><i class="bi bi-graph-up-arrow"></i></div><div><h6>Analyze</h6><p>Get Actionable Insights</p></div></div>
+                    <div class="lp-feat"><div class="fi"><i class="bi bi-shield-lock-fill"></i></div><div><h6>Secure</h6><p>Strengthen Your Environment</p></div></div>
+                </div>
+
+                <div class="lp-quote">
+                    <blockquote>"Multiple tools. One secure platform."</blockquote>
+                    <div class="tags">RECON &nbsp;·&nbsp; SCAN &nbsp;·&nbsp; ANALYZE &nbsp;·&nbsp; REMEDIATE</div>
+                </div>
+            </section>
+
+            <div class="lp-orbit" id="orbitWrap">
+                <div class="orbit-ring" style="width:60%;height:60%;"></div>
+                <div class="orbit-ring" style="width:97%;height:97%;"></div>
+                <div id="orbitNodes"></div>
+                <div id="hubSparks"></div>
+                <div class="hub-spin-ring r1"></div>
+                <div class="hub-spin-ring r2"></div>
+                <div class="orbit-hub">
+                    <div class="hub-icon"><i class="bi bi-shield-lock-fill"></i></div>
+                    <div class="hub-name">Spy<span>Bees</span></div>
+                    <div class="hub-cap">32 Security Tools<br>Integrated</div>
+                </div>
+            </div>
+
+            <aside class="lp-card">
+                <div class="lp-card-shield"><i class="bi bi-shield-lock-fill"></i></div>
+                <div class="lp-card-brand">Spy<span>Bees</span></div>
+                <div class="lp-card-tagline">SECURITY OPERATIONS DASHBOARD</div>
+                <div class="lp-card-title">Secure Access</div>
+                <div class="lp-card-sub">Sign in to continue to your dashboard</div>
+
+                {% if error %}
+                <div class="error-box"><i class="bi bi-exclamation-triangle-fill" style="margin-top:1px;"></i> <span>{{ error }}</span></div>
+                {% endif %}
+
+                <form method="POST" action="{{ url_for('spy_auth.login', next=request.args.get('next', '')) }}">
+                    <div class="field">
+                        <div class="input-wrap">
+                            <i class="bi bi-person-fill field-icon"></i>
+                            <input type="text" name="username" placeholder="your@spybees" autocomplete="username" required autofocus>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <div class="input-wrap">
+                            <i class="bi bi-lock-fill field-icon"></i>
+                            <input type="password" name="password" id="pwField" placeholder="Password" autocomplete="current-password" required>
+                            <button type="button" class="toggle-pw" onclick="_togglePw()" tabindex="-1" aria-label="Show password">
+                                <i class="bi bi-eye-fill" id="pwEyeIcon"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="lp-row">
+                        <label class="lp-remember"><input type="checkbox" name="remember" checked> Remember me</label>
+                        <button type="button" class="lp-forgot" onclick="_toggleForgot()">Forgot password?</button>
+                    </div>
+                    <div id="forgotMsg"><i class="bi bi-info-circle"></i> Ask your administrator to reset your password from the User Access console.</div>
+
+                    <button type="submit" class="submit-btn"><i class="bi bi-box-arrow-in-right"></i> Sign In</button>
+                </form>
+
+                <div class="lp-card-footer">
+                    <i class="bi bi-shield-check"></i> Authorized access only<br>All activities are logged and monitored
+                </div>
+            </aside>
+        </main>
+
+        <div class="lp-copyright">
+            <div>© <span id="curYear"></span> SpyBees.Firstcry.com. All rights reserved.</div>
+            <div class="links"><a href="#">Privacy</a><a href="#">Terms</a><a href="#">Support</a></div>
+        </div>
+    </div>
+
+    <script>
+        document.getElementById('curYear').textContent = new Date().getFullYear();
+
+        function _togglePw() {
+            const f = document.getElementById('pwField');
+            const icon = document.getElementById('pwEyeIcon');
+            const show = f.type === 'password';
+            f.type = show ? 'text' : 'password';
+            icon.className = show ? 'bi bi-eye-slash-fill' : 'bi bi-eye-fill';
+        }
+
+        function _toggleForgot() {
+            const el = document.getElementById('forgotMsg');
+            el.style.display = el.style.display === 'block' ? 'none' : 'block';
+        }
+
+        // ── Theme toggle (shared localStorage key with the rest of the app) ──
+        function _applyTheme(theme) {
+            document.documentElement.setAttribute('data-theme', theme);
+            document.getElementById('themeLabel').textContent = theme === 'light' ? 'Light Mode' : 'Dark Mode';
+            document.getElementById('themeIcon').className = theme === 'light' ? 'bi bi-brightness-high-fill' : 'bi bi-moon-stars-fill';
+        }
+        function toggleTheme() {
+            const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+            try { localStorage.setItem('wbTheme', next); } catch (e) {}
+            _applyTheme(next);
+        }
+        (function () {
+            let saved = 'dark';
+            try { saved = localStorage.getItem('wbTheme') || 'dark'; } catch (e) {}
+            _applyTheme(saved);
+        })();
+
+        // ── Tool orbit — the actual scanners/recon tools SpyBees runs ───────
+        // [icon, name] — real tools from the installed toolchain, not a generic mockup.
+        const ORBIT_TOOLS = [
+            ['bi-hdd-network-fill',       'Nmap'],
+            ['bi-eye-fill',               'Nikto'],
+            ['bi-bullseye',               'Nuclei'],
+            ['bi-bug-fill',               'OpenVAS'],
+            ['bi-folder-fill',            'Dirsearch'],
+            ['bi-grid-3x3-gap-fill',      'Gobuster'],
+            ['bi-lightning-charge-fill',  'FFUF'],
+            ['bi-database-fill',          'SQLMap'],
+            ['bi-diagram-2-fill',         'Subfinder'],
+            ['bi-triangle-fill',          'Amass'],
+            ['bi-wordpress',              'WPScan'],
+            ['bi-search',                 'Feroxbuster'],
+            ['bi-code-slash',             'Dalfox'],
+            ['bi-braces',                 'XSStrike'],
+            ['bi-link-45deg',             'Katana'],
+            ['bi-lock-fill',              'testssl.sh'],
+            ['bi-shield-lock-fill',       'SSLyze'],
+            ['bi-sliders',                'Arjun'],
+            ['bi-arrow-left-right',       'CORScanner'],
+        ];
+        const ORBIT_COLORS = ['#a78bfa', '#60a5fa', '#34d399', '#fbbf24', '#f472b6', '#38bdf8'];
+
+        (function renderOrbit() {
+            const wrap = document.getElementById('orbitNodes');
+            if (!wrap) return;
+            const ringDefs = [
+                { radius: 30, count: 6 },
+                { radius: 48.5, count: 13 },
+            ];
+            let idx = 0;
+            ringDefs.forEach((ring, ringIdx) => {
+                for (let i = 0; i < ring.count; i++) {
+                    const angle = (360 / ring.count) * i + (ringIdx * 14) - 90;
+                    const rad = angle * Math.PI / 180;
+                    const cosV = Math.cos(rad);
+                    const x = 50 + ring.radius * cosV;
+                    const y = 50 + ring.radius * Math.sin(rad);
+
+                    const dot = document.createElement('div');
+                    dot.className = 'orbit-dot';
+                    dot.style.left = x + '%';
+                    dot.style.top = y + '%';
+                    wrap.appendChild(dot);
+
+                    const [icon, name] = ORBIT_TOOLS[idx % ORBIT_TOOLS.length];
+                    const color = ORBIT_COLORS[idx % ORBIT_COLORS.length];
+
+                    const node = document.createElement('div');
+                    node.className = 'orbit-node';
+                    node.style.left = x + '%';
+                    node.style.top = y + '%';
+                    node.innerHTML = `<i class="bi ${icon}" style="color:${color};"></i>`;
+
+                    const label = document.createElement('span');
+                    label.className = 'orbit-label' + (cosV < -0.15 ? ' left' : '');
+                    label.textContent = name;
+                    node.appendChild(label);
+
+                    wrap.appendChild(node);
+                    idx++;
+                }
+            });
+        })();
+
+        // ── Sparkle particles scattered around the hub ring — the "alive" effect ──
+        (function renderHubSparks() {
+            const wrap = document.getElementById('hubSparks');
+            if (!wrap) return;
+            const count = 14;
+            for (let i = 0; i < count; i++) {
+                const angle = Math.random() * 360;
+                const radius = 21 + Math.random() * 8; // % from center, around the spin rings
+                const rad = angle * Math.PI / 180;
+                const x = 50 + radius * Math.cos(rad);
+                const y = 50 + radius * Math.sin(rad);
+                const size = 2 + Math.random() * 2.5;
+
+                const spark = document.createElement('div');
+                spark.className = 'hub-spark';
+                spark.style.left = x + '%';
+                spark.style.top = y + '%';
+                spark.style.width = size + 'px';
+                spark.style.height = size + 'px';
+                spark.style.animationDelay = (Math.random() * 2.4).toFixed(2) + 's';
+                spark.style.animationDuration = (1.8 + Math.random() * 1.6).toFixed(2) + 's';
+                wrap.appendChild(spark);
+            }
+        })();
+    </script>
+</body>
+</html>

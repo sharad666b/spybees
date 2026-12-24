@@ -6,7 +6,8 @@
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
-    <title>{% block title %}Spybees{% endblock %}</title>
+    <title>{% block title %}SpyBees{% endblock %}</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
 
     <!-- Bootstrap 5 -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -679,6 +680,11 @@
         [data-theme="dark"] .table               { background: var(--card-bg) !important; color: var(--text-main) !important; }
         [data-theme="dark"] .table td,
         [data-theme="dark"] .table th            { border-color: var(--border-color) !important; background: var(--card-bg) !important; color: var(--text-main) !important; }
+        [data-theme="dark"] .wb-table th         { background: #1a1a30 !important; color: var(--text-muted) !important; border-color: var(--border-color) !important; }
+        [data-theme="dark"] .wb-table td         { background: transparent !important; color: var(--text-main) !important; border-color: var(--border-color) !important; }
+        [data-theme="dark"] .wb-table tr:hover td { background: #1e1e38 !important; }
+        [data-theme="dark"] .finding-item        { background: #1a1a30 !important; border-color: var(--border-color) !important; }
+        [data-theme="dark"] .finding-item:hover  { background: #1e1e38 !important; }
         [data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
         [data-theme="dark"] select,
         [data-theme="dark"] textarea             { background: #1e1e38 !important; color: var(--text-main) !important; border-color: var(--border-color) !important; }
@@ -726,54 +732,116 @@
 <aside class="wb-sidebar">
     <a class="wb-sidebar-brand" href="/">
         <div class="brand-icon"><i class="bi bi-shield-lock-fill"></i></div>
-        <div class="brand-name">Spy<span>bees</span></div>
+        <div class="brand-name">Spy<span>Bees</span></div>
     </a>
 
     <nav class="wb-nav">
         <div class="wb-nav-section">Main</div>
+        {% if spy_can('dashboard') %}
         <a href="/" class="{% if request.path == '/' %}active{% endif %}">
             <i class="bi bi-speedometer2"></i> Dashboard
         </a>
+        {% endif %}
+        {% if spy_can('profiles') %}
+        <a href="/profiles" class="{% if request.path.startswith('/profiles') %}active{% endif %}">
+            <i class="bi bi-collection-fill"></i> Profile Management
+        </a>
+        {% endif %}
+        {# === bughunter_addon nav v6 begin === #}
+        {% if spy_can('ai') %}
+        <a href="/hunter"
+           onclick="var p=this.parentNode; if(window.location.pathname.startsWith('/hunter')){event.preventDefault();p.querySelector('.bh-submenu').classList.toggle('bh-open');var c=this.querySelector('.bh-caret');if(c)c.style.transform=p.querySelector('.bh-submenu').classList.contains('bh-open')?'rotate(180deg)':'rotate(0deg)';}"
+           class="{% if request.path.startswith('/hunter') %}active{% endif %}"
+           style="display:flex;align-items:center;justify-content:space-between;">
+            <span style="display:inline-flex;align-items:center;gap:12px;"><i class="bi bi-crosshair"></i> Hunting</span>
+            <i class="bi bi-chevron-down bh-caret" style="font-size:10px;opacity:.6;transition:transform .15s;{% if request.path.startswith('/hunter') %}transform:rotate(180deg);{% endif %}"></i>
+        </a>
+        <div class="bh-submenu {% if request.path.startswith('/hunter') %}bh-open{% endif %}"
+             style="display:none;margin:2px 0 6px 10px;border-left:1px solid rgba(255,255,255,.08);padding-left:4px;">
+            <a href="/hunter/#overview" style="padding:7px 16px;font-size:13px;color:rgba(255,255,255,.55);display:flex;align-items:center;gap:10px;text-decoration:none;border-radius:0 6px 6px 0;margin:1px 8px 1px 0;"><i class="bi bi-house-door" style="font-size:13px;width:16px;text-align:center;"></i> Overview</a>
+            <a href="/hunter/#health" style="padding:7px 16px;font-size:13px;color:rgba(255,255,255,.55);display:flex;align-items:center;gap:10px;text-decoration:none;border-radius:0 6px 6px 0;margin:1px 8px 1px 0;"><i class="bi bi-heart-pulse" style="font-size:13px;width:16px;text-align:center;"></i> Health</a>
+            <a href="/hunter/#stats" style="padding:7px 16px;font-size:13px;color:rgba(255,255,255,.55);display:flex;align-items:center;gap:10px;text-decoration:none;border-radius:0 6px 6px 0;margin:1px 8px 1px 0;"><i class="bi bi-bar-chart" style="font-size:13px;width:16px;text-align:center;"></i> Stats</a>
+            <a href="/hunter/#analyze" style="padding:7px 16px;font-size:13px;color:rgba(255,255,255,.55);display:flex;align-items:center;gap:10px;text-decoration:none;border-radius:0 6px 6px 0;margin:1px 8px 1px 0;"><i class="bi bi-cpu" style="font-size:13px;width:16px;text-align:center;"></i> AI Analyze</a>
+            <a href="/hunter/#triage" style="padding:7px 16px;font-size:13px;color:rgba(255,255,255,.55);display:flex;align-items:center;gap:10px;text-decoration:none;border-radius:0 6px 6px 0;margin:1px 8px 1px 0;"><i class="bi bi-clipboard2-pulse" style="font-size:13px;width:16px;text-align:center;"></i> Triage</a>
+            <a href="/hunter/#chat" style="padding:7px 16px;font-size:13px;color:rgba(255,255,255,.55);display:flex;align-items:center;gap:10px;text-decoration:none;border-radius:0 6px 6px 0;margin:1px 8px 1px 0;"><i class="bi bi-chat-dots" style="font-size:13px;width:16px;text-align:center;"></i> Chat</a>
+            <a href="/hunter/#history" style="padding:7px 16px;font-size:13px;color:rgba(255,255,255,.55);display:flex;align-items:center;gap:10px;text-decoration:none;border-radius:0 6px 6px 0;margin:1px 8px 1px 0;"><i class="bi bi-clock-history" style="font-size:13px;width:16px;text-align:center;"></i> History</a>
+            <a href="/hunter/#agents" style="padding:7px 16px;font-size:13px;color:rgba(255,255,255,.55);display:flex;align-items:center;gap:10px;text-decoration:none;border-radius:0 6px 6px 0;margin:1px 8px 1px 0;"><i class="bi bi-hdd-network" style="font-size:13px;width:16px;text-align:center;"></i> Agents</a>
+            <a href="/hunter/#timeline" style="padding:7px 16px;font-size:13px;color:rgba(255,255,255,.55);display:flex;align-items:center;gap:10px;text-decoration:none;border-radius:0 6px 6px 0;margin:1px 8px 1px 0;"><i class="bi bi-collection" style="font-size:13px;width:16px;text-align:center;"></i> All Issues</a>
+            <a href="/hunter/#settings" style="padding:7px 16px;font-size:13px;color:rgba(255,255,255,.55);display:flex;align-items:center;gap:10px;text-decoration:none;border-radius:0 6px 6px 0;margin:1px 8px 1px 0;"><i class="bi bi-gear" style="font-size:13px;width:16px;text-align:center;"></i> Settings</a>
+        </div>
+        <style>.wb-sidebar .bh-submenu.bh-open{display:block !important;} .wb-sidebar .bh-submenu a:hover{background:var(--sidebar-hover) !important;color:#fff !important;}</style>
+        {% endif %}
+        {# === bughunter_addon nav v6 end === #}
+
+        {% if spy_can('new_scan') %}
         <a href="/scan/new" class="{% if request.path == '/scan/new' %}active{% endif %}">
             <i class="bi bi-plus-circle-fill"></i> New Scan
         </a>
+        {% endif %}
+        {% if spy_can('reports') %}
         <a href="/reports" class="{% if request.path.startswith('/reports') %}active{% endif %}">
             <i class="bi bi-file-earmark-bar-graph-fill"></i> Reports
         </a>
+        {% endif %}
+        {% if spy_can('visualizations') %}
         <a href="/visualizations" class="{% if request.path.startswith('/visualizations') %}active{% endif %}">
             <i class="bi bi-bar-chart-line-fill"></i> Visualizations
         </a>
+        {% endif %}
+        {% if spy_can('app_logs') %}
         <a href="/app-logs" class="{% if request.path.startswith('/app-logs') %}active{% endif %}">
             <i class="bi bi-journal-code"></i> App Logs
         </a>
+        {% endif %}
+        {% if spy_can('findings') %}
         <a href="/findings" class="{% if request.path.startswith('/findings') %}active{% endif %}">
             <i class="bi bi-shield-exclamation"></i> Findings
         </a>
+        {% endif %}
+        {% if spy_can('assets') %}
         <a href="/assets" class="{% if request.path.startswith('/assets') %}active{% endif %}">
             <i class="bi bi-hdd-network-fill"></i> Assets
         </a>
+        {% endif %}
+        {% if spy_can('sanity_check') %}
         <a href="/sanity-check" class="{% if request.path.startswith('/sanity-check') %}active{% endif %}">
             <i class="bi bi-patch-check-fill"></i> Sanity Check
         </a>
+        {% endif %}
+        {% if spy_can('takeover') %}
         <a href="/takeover" class="{% if request.path.startswith('/takeover') %}active{% endif %}">
             <i class="bi bi-flag-fill"></i> Takeover
         </a>
+        {% endif %}
+        {% if spy_can('dangling_dns') %}
+        <a href="/dangling-dns" class="{% if request.path.startswith('/dangling-dns') %}active{% endif %}">
+            <i class="bi bi-broadcast-pin"></i> Dangling DNS
+        </a>
+        {% endif %}
+        {% if spy_can('ai') %}
         <a href="/ai" class="{% if request.path.startswith('/ai') %}active{% endif %}"
            style="display:flex;align-items:center;justify-content:space-between;">
             <span><i class="bi bi-robot"></i> AI Assistant</span>
             <span id="aiStatusDot" style="width:7px;height:7px;border-radius:50%;background:#6b7280;flex-shrink:0;" title="Ollama status"></span>
         </a>
+        {% endif %}
 
         <div class="wb-nav-section" style="margin-top:16px;">System</div>
+        {% if spy_can('tool_export') %}
         <a href="/tool-export" class="{% if request.path.startswith('/tool-export') %}active{% endif %}">
             <i class="bi bi-file-earmark-spreadsheet"></i> Tool Export
         </a>
-        <a href="/quarterly-audit" class="{% if request.path.startswith('/quarterly-audit') %}active{% endif %}">
-            <i class="bi bi-calendar2-check-fill"></i> Quarterly Audit
-        </a>
+        {% endif %}
+        {% if spy_can('settings') %}
         <a href="/settings" class="{% if request.path == '/settings' %}active{% endif %}">
             <i class="bi bi-gear-fill"></i> Settings
         </a>
+        {% endif %}
+        {% if spy_is_admin %}
+        <a href="/admin/access" class="{% if request.path.startswith('/admin/access') %}active{% endif %}">
+            <i class="bi bi-people-fill"></i> User Access
+        </a>
+        {% endif %}
     </nav>
 
     <div class="wb-sidebar-footer">
@@ -795,12 +863,25 @@
     <button id="btnThemeToggle" onclick="toggleTheme()" title="Toggle dark/light mode">
         <i id="themeIcon" class="bi bi-moon-fill"></i>
     </button>
+    {% if spy_can('new_scan', 'execute') %}
     <button id="btnStopAllTopbar" class="btn-stop-all" onclick="stopAllScans()" title="Stop all running and queued scans">
         <i class="bi bi-stop-fill"></i> Stop All
     </button>
+    {% endif %}
+    {% if spy_can('new_scan') %}
     <a href="/scan/new" class="btn-new-scan">
         <i class="bi bi-plus-lg"></i> New Scan
     </a>
+    {% endif %}
+    {% if spy_user %}
+    <a href="/account" title="{{ spy_user.role_name }} — change password"
+       style="display:flex;align-items:center;gap:6px;color:rgba(255,255,255,.75);text-decoration:none;font-size:13px;font-weight:600;white-space:nowrap;">
+        <i class="bi bi-person-circle"></i> {{ spy_user.username }}
+    </a>
+    <a href="/logout" title="Logout" style="color:rgba(255,255,255,.6);text-decoration:none;font-size:16px;display:flex;align-items:center;">
+        <i class="bi bi-box-arrow-right"></i>
+    </a>
+    {% endif %}
 </header>
 
 <!-- ── MAIN ─────────────────────────────────────────────────── -->
