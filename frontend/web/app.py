@@ -5165,6 +5165,20 @@ def api_campaign_stop(campaign_id):
     return jsonify({'success': False, 'error': 'Campaign not found'}), 404
 
 
+@app.route('/api/campaign/<campaign_id>/resume', methods=['POST'])
+def api_campaign_resume(campaign_id):
+    """Resume a persisted campaign (webbox restarted mid-run)."""
+    try:
+        from bughunter_addon import vapt_pipeline
+    except ImportError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+    rid = vapt_pipeline.resume_campaign(campaign_id)
+    if rid:
+        return jsonify({'success': True, 'campaign_id': rid, 'message': 'Campaign resumed'})
+    return jsonify({'success': False, 'error': 'Campaign not found in store or has no targets'}), 404
+
+
 @app.route('/api/campaign/<campaign_id>/report', methods=['GET'])
 def api_campaign_report(campaign_id):
     """Download the campaign HTML report."""

@@ -15,6 +15,7 @@ Usage:
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 import threading
@@ -301,6 +302,93 @@ def stop_campaign(campaign_id: str) -> bool:
     return True
 
 
+def resume_campaign(campaign_id: str) -> Optional[str]:
+    """Rebuild a persisted campaign from SQLite and re-run its unfinished targets.
+
+    Targets already in 'done' status are preserved as-is (findings remain).
+    Everything else is reset to 'queued' and the pipeline re-attacks it from
+    scratch. Returns the campaign_id if the rebuild succeeded, None otherwise.
+    """
+    raw = _store.load_campaign_raw(campaign_id)
+    if raw is None:
+        return None
+
+    with _lock:
+        if campaign_id in _campaigns and _campaigns[campaign_id].status == CampaignStatus.RUNNING:
+            log.info("[pipeline] resume_campaign: %s already running in memory", campaign_id)
+            return campaign_id
+
+    # Rebuild target objects from stored rows
+    ct_list: List[CampaignTarget] = []
+    for row in raw["targets"]:
+        ct = CampaignTarget(target=row["target"])
+        # Preserve completed targets so we don't re-attack them
+        if row["status"] == TargetStatus.DONE:
+            ct.status = TargetStatus.DONE
+            ct.started_at   = row.get("started_at")
+            ct.completed_at = row.get("completed_at")
+            # Rehydrate findings into a single VectorResult so .all_findings works
+            stored = raw["findings_by_target"].get(row["target"], [])
+            if stored:
+                vr = VectorResult(
+                    vector_id="resumed",
+                    title="Resumed (prior run)",
+                    technique="misc",
+                    target_url=row["target"],
+                    objective="resumed — findings from previous run",
+                    session_id="",
+                    status="done",
+                    findings=stored,
+                )
+                ct.vector_results.append(vr)
+        else:
+            ct.status = TargetStatus.QUEUED
+        ct_list.append(ct)
+
+    if not ct_list:
+        return None
+
+    campaign = VaptCampaign(campaign_id=campaign_id, targets=ct_list)
+    # Restore handshake/auth state
+    try:
+        campaign.auth_cookies_snapshot = json.loads(raw["campaign"].get("auth_cookies_json") or "{}")
+    except Exception:
+        campaign.auth_cookies_snapshot = {}
+    try:
+        flow = json.loads(raw["campaign"].get("auth_flow_json") or "{}")
+        campaign.auth_flow = flow or None
+    except Exception:
+        campaign.auth_flow = None
+    try:
+        opts = json.loads(raw["campaign"].get("options_json") or "{}")
+    except Exception:
+        opts = {}
+
+    with _lock:
+        _campaigns[campaign_id] = campaign
+
+    # Recreate opts; fall back to defaults if the stored row didn't have them
+    resume_opts: Dict[str, Any] = {
+        "auth_cookies": campaign.auth_cookies_snapshot,
+        "auth_flow":    campaign.auth_flow,
+        "max_vectors_per_target":   opts.get("max_vectors_per_target", 5),
+        "max_iterations_per_vector": opts.get("max_iterations_per_vector", 10),
+        "ffuf_wordlist": opts.get("ffuf_wordlist", "common"),
+    }
+
+    t = threading.Thread(
+        target=_run_campaign,
+        args=(campaign_id, resume_opts),
+        daemon=True,
+        name=f"resume-{campaign_id[:8]}",
+    )
+    t.start()
+    log.info("[pipeline] resumed campaign %s — %d target(s), %d already done",
+             campaign_id, len(ct_list),
+             sum(1 for ct in ct_list if ct.status == TargetStatus.DONE))
+    return campaign_id
+
+
 # ── Campaign runner ───────────────────────────────────────────────────────────
 
 def _run_campaign(campaign_id: str, opts: Dict) -> None:
@@ -359,6 +447,10 @@ def _run_campaign(campaign_id: str, opts: Dict) -> None:
         for ct in campaign.targets:
             if campaign._stop_event.is_set():
                 ct.status = TargetStatus.STOPPED
+                continue
+            # Skip targets that already completed in a prior run (resume case)
+            if ct.status == TargetStatus.DONE:
+                ct.emit(f"skipping {ct.target} — already completed in prior run")
                 continue
             _process_target(campaign, ct, auth_cookies, max_vectors, max_iters, ffuf_wordlist)
             _store.save_target(campaign.campaign_id, ct)

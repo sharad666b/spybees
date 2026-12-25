@@ -282,6 +282,45 @@ def load_campaign_findings(campaign_id: str) -> List[Dict]:
         return []
 
 
+def load_campaign_raw(campaign_id: str) -> Optional[Dict[str, Any]]:
+    """Return a dict with campaign row + target rows + findings for rebuild.
+    None if the campaign doesn't exist in the store.
+    """
+    try:
+        with _LOCK:
+            c = _conn()
+            camp = c.execute(
+                "SELECT * FROM campaigns WHERE campaign_id = ?",
+                (campaign_id,),
+            ).fetchone()
+            if camp is None:
+                return None
+            targets = c.execute(
+                "SELECT * FROM targets WHERE campaign_id = ? ORDER BY target_rowid",
+                (campaign_id,),
+            ).fetchall()
+            finds = c.execute(
+                "SELECT raw_json, target FROM findings WHERE campaign_id = ?",
+                (campaign_id,),
+            ).fetchall()
+            findings_by_target: Dict[str, List[Dict]] = {}
+            for row in finds:
+                try:
+                    findings_by_target.setdefault(row["target"], []).append(
+                        json.loads(row["raw_json"])
+                    )
+                except Exception:
+                    pass
+            return {
+                "campaign": dict(camp),
+                "targets": [dict(t) for t in targets],
+                "findings_by_target": findings_by_target,
+            }
+    except Exception as exc:
+        log.error("[campaign_store] load_campaign_raw failed: %s", exc)
+        return None
+
+
 def mark_orphaned_running_as_error() -> int:
     """Called on module import — any campaign stuck in 'running' from a
     previous webbox lifetime is impossible to resume (in-memory threads are
