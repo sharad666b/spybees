@@ -123,6 +123,7 @@ def build_json_report(campaign: Any) -> Dict:
         "confirmed_findings": confirmed,
         "suspected_findings": suspected,
         "findings":           findings,  # kept for backward compatibility
+        "executive_summary":  getattr(campaign, "executive_summary", "") or "",
     }
 
 
@@ -147,6 +148,8 @@ def build_html_report(campaign: Any) -> str:
 
     exploited_count = len(confirmed)
     critical_high = sev_counts.get("critical", 0) + sev_counts.get("high", 0)
+    exec_summary = getattr(campaign, "executive_summary", "") or ""
+    exec_html = _render_exec_summary(exec_summary)
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -196,6 +199,9 @@ def build_html_report(campaign: Any) -> str:
   th {{ text-align: left; padding: 8px 12px; color: var(--muted); border-bottom: 1px solid var(--border); font-size: 11px; text-transform: uppercase; }}
   td {{ padding: 8px 12px; border-bottom: 1px solid #21262d; vertical-align: top; }}
   .footer {{ margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; text-align: center; }}
+  .exec-summary {{ background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--accent); padding: 16px 20px; border-radius: 6px; margin: 0 0 24px; font-size: 14px; line-height: 1.7; }}
+  .exec-summary p {{ margin: 0 0 10px; }}
+  .exec-summary p:last-child {{ margin-bottom: 0; }}
   .ready-banner {{ margin: 8px 0 24px; padding: 14px 18px; border-radius: 8px; font-size: 14px; font-weight: 500; }}
   .ready-banner.ready {{ background: #0d2a1a; border-left: 4px solid #2ea043; color: #7ee787; }}
   .ready-banner.empty {{ background: #2a1f0d; border-left: 4px solid #d29922; color: #e3b341; }}
@@ -222,6 +228,8 @@ def build_html_report(campaign: Any) -> str:
   <div class="ready-banner {'ready' if confirmed else 'empty'}">
     {'✓ READY TO REPORT — ' + str(len(confirmed)) + ' vulnerability(ies) confirmed with PoC. No manual re-verification required.' if confirmed else '⚠ NO CONFIRMED VULNERABILITIES — review the suspected findings below before reporting.'}
   </div>
+
+  {exec_html}
 
   <h2>Severity Distribution</h2>
   {summary_bars}
@@ -366,6 +374,27 @@ def _normalise_technique(tech: str) -> str:
         if key in tech:
             return key
     return "unknown"
+
+
+def _render_exec_summary(text: str) -> str:
+    """Light-touch Markdown → HTML for the exec summary paragraphs.
+    No external dep; just paragraph splitting + escape + bold/italics."""
+    if not text or not text.strip():
+        return ""
+    paragraphs = [p.strip() for p in text.strip().split("\n\n") if p.strip()]
+    esc = _htmllib.escape
+    rendered = []
+    for p in paragraphs:
+        # Preserve single-newline line breaks inside a paragraph
+        body = esc(p).replace("\n", "<br>")
+        # Simple **bold** and *italic* passthrough
+        body = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", body)
+        body = re.sub(r"\*([^*]+)\*", r"<em>\1</em>", body)
+        rendered.append(f"<p>{body}</p>")
+    return (
+        '<h2>Executive Summary</h2>\n'
+        '<div class="exec-summary">\n' + "\n".join(rendered) + "\n</div>"
+    )
 
 
 def _summary_bars(sev_counts: Dict, total: int) -> str:

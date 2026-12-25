@@ -130,6 +130,7 @@ class VaptCampaign:
     report_json: Optional[str] = None    # path
     auth_cookies_snapshot: Dict[str, str] = field(default_factory=dict)
     auth_flow: Optional[Dict[str, Any]] = None
+    executive_summary: str = ""
     _stop_event: threading.Event = field(default_factory=threading.Event, compare=False, repr=False)
 
     @property
@@ -759,6 +760,21 @@ def _build_and_save_report(campaign: VaptCampaign) -> None:
             )
     except Exception as exc:
         log.error("[pipeline] FP filter stage failed: %s", exc)
+
+    # Executive summary — single LLM call after FP filter so the summary
+    # reflects the final confirmed set (not the raw agent output).
+    try:
+        from .exec_summary import generate as _gen_exec
+        for ct in campaign.targets:
+            ct.emit("generating executive summary...")
+            break  # emit once per campaign, not per target
+        campaign.executive_summary = _gen_exec(campaign)
+        if campaign.executive_summary:
+            for ct in campaign.targets:
+                ct.emit(f"exec summary ready ({len(campaign.executive_summary)} chars)")
+                break
+    except Exception as exc:
+        log.error("[pipeline] exec summary failed: %s", exc)
 
     try:
         from .report_builder import save_report
