@@ -5244,6 +5244,108 @@ def api_campaigns_list():
     return jsonify({'success': True, 'campaigns': vapt_pipeline.list_campaigns()})
 
 
+# ── Scheduled recurring VAPT campaigns ────────────────────────────────────────
+# Distinct from /api/schedules/* which drives the apscheduler scan jobs.
+
+@app.route('/api/vapt-schedules', methods=['GET'])
+def api_vapt_schedules_list():
+    try:
+        from bughunter_addon import scheduler as vs
+    except ImportError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+    return jsonify({'success': True, 'schedules': vs.list_schedules()})
+
+
+@app.route('/api/vapt-schedules', methods=['POST'])
+def api_vapt_schedules_create():
+    try:
+        from bughunter_addon import scheduler as vs
+    except ImportError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+    data = request.get_json(force=True, silent=True) or {}
+    targets = data.get('targets') or []
+    if isinstance(targets, str):
+        targets = [t.strip() for t in targets.splitlines() if t.strip()]
+    if not targets:
+        return jsonify({'success': False, 'error': 'targets required'}), 400
+    sid = vs.create_schedule(
+        name=data.get('name', 'Unnamed schedule'),
+        targets=targets,
+        interval_sec=int(data.get('interval_sec', 86400)),
+        options={
+            'auth_cookies': data.get('auth_cookies') or None,
+            'auth_flow':    data.get('auth_flow') or None,
+            'max_vectors_per_target':   int(data.get('max_vectors', 4)),
+            'max_iterations_per_vector': int(data.get('max_iterations', 6)),
+            'ffuf_wordlist': data.get('wordlist', 'common'),
+        },
+    )
+    return jsonify({'success': True, 'schedule_id': sid})
+
+
+@app.route('/api/vapt-schedules/<schedule_id>', methods=['DELETE'])
+def api_vapt_schedules_delete(schedule_id):
+    try:
+        from bughunter_addon import scheduler as vs
+    except ImportError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+    ok = vs.delete_schedule(schedule_id)
+    return jsonify({'success': ok})
+
+
+@app.route('/api/vapt-schedules/<schedule_id>/toggle', methods=['POST'])
+def api_vapt_schedules_toggle(schedule_id):
+    try:
+        from bughunter_addon import scheduler as vs
+    except ImportError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+    data = request.get_json(force=True, silent=True) or {}
+    ok = vs.toggle_schedule(schedule_id, bool(data.get('enabled', True)))
+    return jsonify({'success': ok})
+
+
+# ── CI/CD webhook ─────────────────────────────────────────────────────────────
+
+@app.route('/api/webhook/scan', methods=['POST'])
+def api_webhook_scan():
+    """CI/CD-friendly endpoint that fires a one-shot campaign.
+
+    Accepts the same JSON body as /api/campaign/start but authenticates
+    via an X-SpyBees-Token header matching SPYBEES_WEBHOOK_TOKEN env.
+    """
+    expected = os.environ.get('SPYBEES_WEBHOOK_TOKEN', '')
+    if not expected:
+        return jsonify({'success': False,
+                        'error': 'SPYBEES_WEBHOOK_TOKEN not configured'}), 503
+    token = request.headers.get('X-SpyBees-Token', '')
+    if token != expected:
+        return jsonify({'success': False, 'error': 'bad token'}), 401
+    try:
+        from bughunter_addon import vapt_pipeline
+    except ImportError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+    data = request.get_json(force=True, silent=True) or {}
+    targets = data.get('targets') or []
+    if isinstance(targets, str):
+        targets = [t.strip() for t in targets.splitlines() if t.strip()]
+    if not targets:
+        return jsonify({'success': False, 'error': 'targets required'}), 400
+    try:
+        cid = vapt_pipeline.create_campaign(
+            targets=targets,
+            auth_cookies=data.get('auth_cookies') or None,
+            auth_flow=data.get('auth_flow') or None,
+            max_vectors_per_target=int(data.get('max_vectors', 4)),
+            max_iterations_per_vector=int(data.get('max_iterations', 6)),
+            ffuf_wordlist=data.get('wordlist', 'common'),
+        )
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+    return jsonify({'success': True, 'campaign_id': cid,
+                    'status_url': f'/api/campaign/{cid}/status',
+                    'report_url': f'/api/campaign/{cid}/report'})
+
+
 if __name__ == '__main__':
     os.makedirs('reports', exist_ok=True)
     os.makedirs('uploads', exist_ok=True)

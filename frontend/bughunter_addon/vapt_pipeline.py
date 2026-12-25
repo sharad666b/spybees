@@ -212,6 +212,7 @@ def create_campaign(
     max_iterations_per_vector: int = 10,
     ffuf_wordlist: str = "common",
     auth_flow: Optional[Dict[str, Any]] = None,
+    parallel_targets: int = 3,
 ) -> str:
     """Create and immediately start a VAPT campaign. Returns campaign_id.
 
@@ -242,6 +243,7 @@ def create_campaign(
         "max_iterations_per_vector": max_iterations_per_vector,
         "ffuf_wordlist": ffuf_wordlist,
         "auth_flow": auth_flow or None,
+        "parallel_targets": parallel_targets,
     }
 
     t = threading.Thread(
@@ -447,18 +449,39 @@ def _run_campaign(campaign_id: str, opts: Dict) -> None:
 
     _store.save_campaign(campaign)  # initial row
 
+    parallel = int(opts.get("parallel_targets", 3))
+
+    def _run_one(ct: CampaignTarget) -> None:
+        if campaign._stop_event.is_set():
+            ct.status = TargetStatus.STOPPED
+            return
+        if ct.status == TargetStatus.DONE:
+            ct.emit(f"skipping {ct.target} — already completed in prior run")
+            return
+        _process_target(campaign, ct, auth_cookies, max_vectors, max_iters, ffuf_wordlist)
+        _store.save_target(campaign.campaign_id, ct)
+        _store.save_findings(campaign.campaign_id, ct.target, ct.all_findings)
+
     try:
-        for ct in campaign.targets:
-            if campaign._stop_event.is_set():
-                ct.status = TargetStatus.STOPPED
-                continue
-            # Skip targets that already completed in a prior run (resume case)
-            if ct.status == TargetStatus.DONE:
-                ct.emit(f"skipping {ct.target} — already completed in prior run")
-                continue
-            _process_target(campaign, ct, auth_cookies, max_vectors, max_iters, ffuf_wordlist)
-            _store.save_target(campaign.campaign_id, ct)
-            _store.save_findings(campaign.campaign_id, ct.target, ct.all_findings)
+        pending = list(campaign.targets)
+        if parallel > 1 and len(pending) > 1:
+            from concurrent.futures import ThreadPoolExecutor, as_completed
+            log.info("[pipeline] campaign %s running %d target(s) with parallel=%d",
+                     campaign_id, len(pending), parallel)
+            with ThreadPoolExecutor(max_workers=parallel,
+                                    thread_name_prefix=f"camp-{campaign_id[:6]}") as pool:
+                futures = {pool.submit(_run_one, ct): ct for ct in pending}
+                for fut in as_completed(futures):
+                    try:
+                        fut.result()
+                    except Exception as exc:
+                        ct = futures[fut]
+                        ct.status = TargetStatus.ERROR
+                        ct.error = str(exc)
+                        log.exception("[pipeline] target %s failed", ct.target)
+        else:
+            for ct in pending:
+                _run_one(ct)
 
         # Build report after all targets done
         if not campaign._stop_event.is_set():

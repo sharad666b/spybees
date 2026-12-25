@@ -211,7 +211,7 @@ _PUBLIC_PREFIXES = _PUBLIC_PREFIXES + (
     '/hunter/public/',       # installer + agent tarball (no secrets served)
 )
 # === bughunter_addon public-paths v1 end === #
-_PUBLIC_EXACT = {'/login', '/logout', '/favicon.ico'}
+_PUBLIC_EXACT = {'/login', '/logout', '/favicon.ico', '/api/webhook/scan'}
 
 
 # ---------------------------------------------------------------------------
