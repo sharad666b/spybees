@@ -223,9 +223,18 @@ Each vector in the array must have these exact fields:
   "auth_required": false
 }"""
 
+    auth_note = ""
+    if auth_cookies:
+        auth_note = (
+            f"\nAUTH STATE: session is PRE-AUTHENTICATED with cookies "
+            f"{list(auth_cookies.keys())}. The autonomous agent already holds a valid "
+            f"session. Do NOT instruct it to login, extract CSRF tokens, or set security "
+            f"level — attack the vulnerable endpoint directly.\n"
+        )
+
     user_prompt = f"""RECON RESULTS:
 {recon_summary}
-
+{auth_note}
 PENTESTER EXPERTISE:
 {plan.skill_context}
 
@@ -237,6 +246,7 @@ Prioritise by: (1) confirmed nuclei findings first, (2) attack surface from disc
 
 Each objective field must tell the autonomous agent EXACTLY what to test, which tool to use,
 and what success looks like. Be specific: include parameter names, paths, payloads to try.
+{'Assume session is already authenticated — NEVER include "login first" steps in objectives.' if auth_cookies else ''}
 
 Output only the JSON array:"""
 

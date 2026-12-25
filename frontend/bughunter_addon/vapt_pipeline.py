@@ -189,8 +189,19 @@ def create_campaign(
     max_vectors_per_target: int = 5,
     max_iterations_per_vector: int = 10,
     ffuf_wordlist: str = "common",
+    auth_flow: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Create and immediately start a VAPT campaign. Returns campaign_id."""
+    """Create and immediately start a VAPT campaign. Returns campaign_id.
+
+    auth_flow (optional):
+        {"login_url": "...", "username": "...", "password": "...",
+         "user_field": "username" (opt), "pass_field": "password" (opt),
+         "csrf_field": "user_token" (opt), "success_marker": "Welcome" (opt),
+         "submit_field": "Login" (opt), "submit_value": "Login" (opt)}
+        If given, login_handshake() is called before launching attacks; the
+        resulting cookies are merged into auth_cookies for every agent_loop
+        session.
+    """
     campaign_id = str(uuid.uuid4())[:12]
     ct_list = [CampaignTarget(target=t.strip()) for t in targets if t.strip()]
     if not ct_list:
@@ -208,6 +219,7 @@ def create_campaign(
         "max_vectors_per_target": max_vectors_per_target,
         "max_iterations_per_vector": max_iterations_per_vector,
         "ffuf_wordlist": ffuf_wordlist,
+        "auth_flow": auth_flow or None,
     }
 
     t = threading.Thread(
@@ -258,10 +270,46 @@ def _run_campaign(campaign_id: str, opts: Dict) -> None:
     if campaign is None:
         return
 
-    auth_cookies = opts.get("auth_cookies", {})
+    auth_cookies = dict(opts.get("auth_cookies") or {})
     max_vectors = opts.get("max_vectors_per_target", 5)
     max_iters = opts.get("max_iterations_per_vector", 10)
     ffuf_wordlist = opts.get("ffuf_wordlist", "common")
+    auth_flow = opts.get("auth_flow")
+
+    # ── Auth handshake (optional) ─────────────────────────────────────────
+    if auth_flow and auth_flow.get("login_url"):
+        try:
+            from .http_agent import login_handshake
+            log.info("[pipeline] campaign %s running auth handshake: %s",
+                     campaign_id, auth_flow["login_url"])
+            handshake = login_handshake(
+                login_url=auth_flow["login_url"],
+                username=auth_flow.get("username", ""),
+                password=auth_flow.get("password", ""),
+                user_field=auth_flow.get("user_field", "username"),
+                pass_field=auth_flow.get("pass_field", "password"),
+                submit_field=auth_flow.get("submit_field", "Login"),
+                submit_value=auth_flow.get("submit_value", "Login"),
+                csrf_field=auth_flow.get("csrf_field"),
+                success_marker=auth_flow.get("success_marker"),
+                extra_post_fields=auth_flow.get("extra_post_fields"),
+            )
+            if handshake.get("success"):
+                auth_cookies.update(handshake["cookies"])
+                for ct in campaign.targets:
+                    ct.emit(
+                        f"auth handshake OK — cookies: {list(handshake['cookies'].keys())} "
+                        f"({handshake['reason']})"
+                    )
+            else:
+                for ct in campaign.targets:
+                    ct.emit(f"auth handshake FAILED: {handshake.get('reason','')}")
+                log.warning("[pipeline] campaign %s auth handshake failed: %s",
+                            campaign_id, handshake.get("reason"))
+        except Exception as exc:
+            log.exception("[pipeline] campaign %s auth handshake error", campaign_id)
+            for ct in campaign.targets:
+                ct.emit(f"auth handshake ERROR: {exc}")
 
     try:
         for ct in campaign.targets:
@@ -373,7 +421,10 @@ def _run_vector(
 ) -> None:
     from .agent_loop import create_session, get_session
 
-    ct.emit(f"[{vector.technique.upper()}] starting: {vector.title}")
+    ct.emit(
+        f"[{vector.technique.upper()}] starting: {vector.title} | "
+        f"target_url={vector.target_url} | auth_cookies={list(auth_cookies.keys()) if auth_cookies else 'NONE'}"
+    )
     t0 = time.time()
 
     vr = VectorResult(

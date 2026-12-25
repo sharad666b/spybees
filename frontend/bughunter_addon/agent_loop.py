@@ -481,6 +481,20 @@ class AgentLoop:
             f"Iteration: {iteration}/{max_iter}",
         ]
 
+        if self._auth_cookie_str:
+            parts.append(
+                "=== AUTH STATE (VERIFIED) ===\n"
+                f"Session cookies: {self._auth_cookie_str}\n"
+                "These cookies are AUTO-ATTACHED to every HttpSession request. "
+                "A prior handshake already verified the session is valid.\n"
+                "DO NOT attempt to login, extract CSRF tokens, or set security level.\n"
+                "DO NOT interpret a 200 response or a redirect as \"cookies failing\" — "
+                "the server may simply be showing the attacked page.\n"
+                "If the response body contains text like 'Logout', 'Welcome', "
+                "'Username: <name>', 'Dashboard' — you ARE authenticated. "
+                "Proceed to execute your attack payload directly."
+            )
+
         if self.findings:
             lines = [
                 f"  [{f.vuln_type}] {f.severity}: {f.title} at {f.url} (exploited={f.exploited})"

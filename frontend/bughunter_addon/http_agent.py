@@ -167,3 +167,131 @@ class HttpSession:
         """Compact LLM-readable summary of last N transactions."""
         recent = self.history[-last_n:]
         return "\n".join(tx.to_summary() for tx in recent)
+
+    def cookie_dict(self) -> Dict[str, str]:
+        return {c.name: c.value for c in self._session.cookies}
+
+
+# ── Auth-flow handshake ───────────────────────────────────────────────────────
+
+import logging
+import re
+from urllib.parse import urljoin
+
+_log = logging.getLogger("http_agent")
+
+
+def _extract_hidden_inputs(html: str) -> Dict[str, str]:
+    """Return every <input type=hidden name=... value=...> pair from the HTML."""
+    out: Dict[str, str] = {}
+    pattern = re.compile(
+        r'<input[^>]*type=["\']?hidden["\']?[^>]*>', re.IGNORECASE | re.DOTALL
+    )
+    for m in pattern.finditer(html):
+        tag = m.group(0)
+        name_m = re.search(r'name=["\']([^"\']+)["\']', tag)
+        value_m = re.search(r'value=["\']([^"\']*)["\']', tag)
+        if name_m:
+            out[name_m.group(1)] = value_m.group(1) if value_m else ""
+    return out
+
+
+def _detect_login_form(html: str, login_url: str) -> Dict[str, str]:
+    """Find the <form> that contains a password input. Return action + hidden fields."""
+    form_pattern = re.compile(r'<form[^>]*>[\s\S]*?</form>', re.IGNORECASE)
+    for m in form_pattern.finditer(html):
+        form_html = m.group(0)
+        if not re.search(r'type=["\']?password["\']?', form_html, re.IGNORECASE):
+            continue
+        action_m = re.search(r'action=["\']([^"\']*)["\']', form_html, re.IGNORECASE)
+        action = action_m.group(1) if action_m else ""
+        action_url = urljoin(login_url, action) if action else login_url
+        return {
+            "action_url": action_url,
+            "hidden": _extract_hidden_inputs(form_html),
+        }
+    return {"action_url": login_url, "hidden": _extract_hidden_inputs(html)}
+
+
+def login_handshake(
+    login_url: str,
+    username: str,
+    password: str,
+    *,
+    user_field: str = "username",
+    pass_field: str = "password",
+    submit_field: str = "Login",
+    submit_value: str = "Login",
+    csrf_field: Optional[str] = None,
+    success_marker: Optional[str] = None,
+    extra_post_fields: Optional[Dict[str, str]] = None,
+    timeout: float = 15.0,
+) -> Dict[str, Any]:
+    """Perform a login flow and return the authenticated cookie jar.
+
+    Logic:
+      1. GET login_url to seed cookies + fetch CSRF token
+      2. Parse the first form containing a password input
+      3. POST username/password + hidden fields (CSRF included automatically)
+      4. Verify success: success_marker in response body, OR final URL differs from
+         login_url, OR response status 200 without the password field present
+    """
+    sess = HttpSession(timeout=timeout)
+    tx1 = sess.get(login_url)
+    if tx1.error or tx1.status_code >= 400:
+        return {"success": False, "cookies": {}, "reason": f"GET login failed: {tx1.error or tx1.status_code}"}
+
+    form = _detect_login_form(tx1.response_body, login_url)
+    action_url = form["action_url"]
+    hidden = form["hidden"]
+
+    # If caller named the csrf field explicitly, make sure it survives if present
+    if csrf_field and csrf_field not in hidden:
+        # try the canonical names
+        for alt in (csrf_field, "user_token", "csrf_token", "_token", "authenticity_token"):
+            if alt in hidden:
+                csrf_field = alt
+                break
+
+    post_data: Dict[str, str] = dict(hidden)
+    post_data[user_field] = username
+    post_data[pass_field] = password
+    post_data[submit_field] = submit_value
+    if extra_post_fields:
+        post_data.update(extra_post_fields)
+
+    tx2 = sess.post(
+        action_url,
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        body="&".join(f"{k}={v}" for k, v in post_data.items()),
+    )
+
+    # Success detection
+    final_url = tx2.redirects[-1] if tx2.redirects else tx2.url
+    has_password_input = bool(re.search(r'type=["\']?password["\']?', tx2.response_body, re.IGNORECASE))
+    marker_hit = (success_marker is not None) and (success_marker in tx2.response_body)
+    success = False
+    reason = ""
+    if marker_hit:
+        success, reason = True, f"marker '{success_marker}' found"
+    elif final_url and final_url != login_url and not has_password_input:
+        success, reason = True, f"redirected to {final_url}, no password field in response"
+    elif tx2.status_code in (200, 302) and not has_password_input:
+        success, reason = True, "no password field in response, HTTP ok"
+    else:
+        reason = (
+            f"status={tx2.status_code}, final_url={final_url}, "
+            f"has_pw_input={has_password_input}, marker_hit={marker_hit}"
+        )
+
+    cookies = sess.cookie_dict()
+    _log.info("[http_agent.login_handshake] %s → %s (cookies: %s)",
+              login_url, "OK" if success else "FAIL", ",".join(cookies.keys()))
+
+    return {
+        "success": success,
+        "cookies": cookies,
+        "reason": reason,
+        "action_url": action_url,
+        "csrf_fields": {k: v for k, v in hidden.items() if "token" in k.lower() or "csrf" in k.lower()},
+    }
