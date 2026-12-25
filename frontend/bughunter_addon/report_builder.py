@@ -42,6 +42,129 @@ CVSS_MAP = {
 # OWASP Top 10 2021 + CWE primary mapping, keyed by normalised vuln_type.
 # Used to tag every finding for compliance reports (PCI DSS / ISO 27001 /
 # SOC 2 all require OWASP/CWE references on each finding).
+# Compliance mapping — canonical vuln_type → applicable framework refs.
+# Each entry is a tuple of (framework_id, control_ref). Multiple refs per
+# vuln_type because a single weakness typically violates several controls.
+# References:
+#   PCI DSS v4.0 → requirement number
+#   ISO 27001:2022 Annex A → control ID
+#   HIPAA Security Rule → 45 CFR §164.x safeguard
+#   SOC 2 TSC → Common Criteria (CC) id
+COMPLIANCE_MAP = {
+    "sqli":         {
+        "PCI_DSS": "6.2.4 (secure coding), 6.3.1 (injection)",
+        "ISO_27001": "A.8.28 (secure coding), A.8.26 (app sec requirements)",
+        "HIPAA":   "§164.312(c)(1) Integrity",
+        "SOC_2":   "CC6.1, CC7.1",
+    },
+    "xss": {
+        "PCI_DSS": "6.2.4, 6.3.1 (XSS)",
+        "ISO_27001": "A.8.28, A.8.26",
+        "HIPAA":   "§164.312(c)(1) Integrity",
+        "SOC_2":   "CC6.1, CC7.1",
+    },
+    "lfi": {
+        "PCI_DSS": "6.2.4, 6.3.1 (improper access control)",
+        "ISO_27001": "A.8.3 Access control, A.8.28",
+        "HIPAA":   "§164.312(a)(1) Access Control",
+        "SOC_2":   "CC6.1 Logical access",
+    },
+    "rce": {
+        "PCI_DSS": "6.2.4, 6.3.1 (RCE), 10.2 (audit trails for admin actions)",
+        "ISO_27001": "A.8.28, A.8.16 Monitoring",
+        "HIPAA":   "§164.312(a)(1) Access Control, §164.312(b) Audit controls",
+        "SOC_2":   "CC6.1, CC7.2",
+    },
+    "auth_bypass": {
+        "PCI_DSS": "8.2 (user authentication), 8.3 (strong auth)",
+        "ISO_27001": "A.5.17 Authentication information, A.8.3",
+        "HIPAA":   "§164.312(d) Person or entity authentication",
+        "SOC_2":   "CC6.1, CC6.2",
+    },
+    "idor": {
+        "PCI_DSS": "6.3.1, 7 (access control)",
+        "ISO_27001": "A.8.3 Access control, A.5.18 Access rights",
+        "HIPAA":   "§164.312(a)(1) Access Control",
+        "SOC_2":   "CC6.1, CC6.3",
+    },
+    "misconfig": {
+        "PCI_DSS": "2.2 (system configuration standards)",
+        "ISO_27001": "A.8.9 Configuration management",
+        "HIPAA":   "§164.308(a)(8) Evaluation",
+        "SOC_2":   "CC7.1",
+    },
+    "brute": {
+        "PCI_DSS": "8.2.6 (account lockout), 8.3.5",
+        "ISO_27001": "A.5.17, A.8.5 (secure authentication)",
+        "HIPAA":   "§164.312(a)(2)(i) Unique user identification",
+        "SOC_2":   "CC6.1, CC6.2",
+    },
+    "ssrf": {
+        "PCI_DSS": "6.2.4, 6.3.1 (SSRF A10)",
+        "ISO_27001": "A.8.28, A.8.23 Web filtering",
+        "HIPAA":   "§164.312(e)(1) Transmission security",
+        "SOC_2":   "CC6.6",
+    },
+    "xxe": {
+        "PCI_DSS": "6.2.4, 6.3.1",
+        "ISO_27001": "A.8.28",
+        "HIPAA":   "§164.312(c)(1)",
+        "SOC_2":   "CC6.1, CC7.1",
+    },
+    "csrf": {
+        "PCI_DSS": "6.2.4, 6.3.1",
+        "ISO_27001": "A.8.26, A.8.28",
+        "HIPAA":   "§164.312(c)(1)",
+        "SOC_2":   "CC6.1",
+    },
+    "redirect": {
+        "PCI_DSS": "6.3.1",
+        "ISO_27001": "A.8.26",
+        "HIPAA":   "§164.312(e)(1)",
+        "SOC_2":   "CC6.1",
+    },
+    "smb_rce": {
+        "PCI_DSS": "6.3.3 (patch critical vulns within 1 month), 2.2",
+        "ISO_27001": "A.8.8 Vulnerability management, A.8.19",
+        "HIPAA":   "§164.308(a)(5)(ii)(B) Protection from malicious software",
+        "SOC_2":   "CC7.1, CC7.2",
+    },
+    "smb_open_share": {
+        "PCI_DSS": "7 (access control), 2.2.1",
+        "ISO_27001": "A.5.18, A.8.3",
+        "HIPAA":   "§164.312(a)(1)",
+        "SOC_2":   "CC6.1, CC6.3",
+    },
+    "snmp_default_community": {
+        "PCI_DSS": "2.2.2 (default credentials), 2.3",
+        "ISO_27001": "A.8.5",
+        "HIPAA":   "§164.312(a)(2)(i)",
+        "SOC_2":   "CC6.1",
+    },
+    "ldap_anonymous_bind": {
+        "PCI_DSS": "8.2.1 (strong authentication)",
+        "ISO_27001": "A.5.17, A.8.3",
+        "HIPAA":   "§164.312(d)",
+        "SOC_2":   "CC6.1",
+    },
+    "redis_unauth":   {"PCI_DSS": "8.2.1, 2.2.2",
+                       "ISO_27001": "A.5.17, A.8.3",
+                       "HIPAA": "§164.312(a)(1)", "SOC_2": "CC6.1"},
+    "mongodb_unauth": {"PCI_DSS": "8.2.1, 2.2.2",
+                       "ISO_27001": "A.5.17, A.8.3",
+                       "HIPAA": "§164.312(a)(1)", "SOC_2": "CC6.1"},
+    "mysql_empty_root":{"PCI_DSS": "8.2.1 (strong auth), 2.3",
+                        "ISO_27001": "A.5.17 Authentication information",
+                        "HIPAA": "§164.312(d)", "SOC_2": "CC6.1"},
+    "unknown": {
+        "PCI_DSS": "6.3 (security vulnerabilities in applications)",
+        "ISO_27001": "A.8.8 Vulnerability management",
+        "HIPAA":   "§164.308(a)(1) Security management process",
+        "SOC_2":   "CC7.1",
+    },
+}
+
+
 OWASP_MAP = {
     "sqli":         {"owasp": "A03:2021 — Injection", "cwe": "CWE-89"},
     "xss":          {"owasp": "A03:2021 — Injection", "cwe": "CWE-79"},
@@ -199,6 +322,7 @@ def build_html_report(campaign: Any) -> str:
   th {{ text-align: left; padding: 8px 12px; color: var(--muted); border-bottom: 1px solid var(--border); font-size: 11px; text-transform: uppercase; }}
   td {{ padding: 8px 12px; border-bottom: 1px solid #21262d; vertical-align: top; }}
   .footer {{ margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; text-align: center; }}
+  .compliance-block {{ background: #0d1117; border-left: 3px solid #d29922; padding: 8px 12px; border-radius: 0 6px 6px 0; margin-top: 4px; font-size: 12px; font-family: monospace; }}
   .exec-summary {{ background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--accent); padding: 16px 20px; border-radius: 6px; margin: 0 0 24px; font-size: 14px; line-height: 1.7; }}
   .exec-summary p {{ margin: 0 0 10px; }}
   .exec-summary p:last-child {{ margin-bottom: 0; }}
@@ -271,6 +395,8 @@ def _enrich_findings(findings: List[Dict]) -> List[Dict]:
         owasp_cwe = OWASP_MAP.get(canonical, OWASP_MAP["unknown"])
         f.setdefault("owasp", owasp_cwe["owasp"])
         f.setdefault("cwe",   owasp_cwe["cwe"])
+        compliance = COMPLIANCE_MAP.get(canonical, COMPLIANCE_MAP["unknown"])
+        f.setdefault("compliance", compliance)
         out.append(f)
     return out
 
@@ -364,16 +490,38 @@ _ALIAS_TO_CANONICAL = {
 
 def _normalise_technique(tech: str) -> str:
     tech = (tech or "").lower().strip()
-    # Exact alias hit first
+    # Exact match against COMPLIANCE_MAP keys first — covers specific
+    # entries like smb_rce, snmp_default_community, mysql_empty_root so
+    # they don't get hijacked by the shorter 'rce' substring match below.
+    if tech in COMPLIANCE_MAP:
+        return tech
+    # Exact alias hit
     if tech in _ALIAS_TO_CANONICAL:
         return _ALIAS_TO_CANONICAL[tech]
     for alias, canonical in _ALIAS_TO_CANONICAL.items():
         if alias in tech:
             return canonical
-    for key in REMEDIATION_MAP:
+    # Prefer longer keys so smb_rce beats rce
+    for key in sorted(REMEDIATION_MAP.keys(), key=len, reverse=True):
         if key in tech:
             return key
     return "unknown"
+
+
+def _compliance_block(compliance: Dict[str, str], esc) -> str:
+    """Render the per-finding compliance mapping as a compact grid."""
+    if not compliance:
+        return ""
+    rows = []
+    for fw, ref in compliance.items():
+        rows.append(
+            f'<div style="margin:2px 0"><span class="label" style="margin-right:6px">'
+            f'{esc(fw.replace("_", " "))}</span><span>{esc(ref)}</span></div>'
+        )
+    return (
+        '<p class="label" style="margin-top:10px">Compliance mapping</p>'
+        '<div class="compliance-block">' + "\n".join(rows) + "</div>"
+    )
 
 
 def _render_exec_summary(text: str) -> str:
@@ -473,6 +621,7 @@ def _findings_section(findings: List[Dict], confirmed_section: bool = False) -> 
         cwe = f.get("cwe", "")
         fp_conf = f.get("fp_confidence", "")
         fp_reason = f.get("fp_reasoning", "")
+        compliance = f.get("compliance") or {}
         border_cls = "confirmed-border" if confirmed_section else ""
 
         status_badge = (
@@ -507,6 +656,7 @@ def _findings_section(findings: List[Dict], confirmed_section: bool = False) -> 
       {f'<div><p class="label">LLM Confidence</p><p>{esc(fp_conf)}</p></div>' if fp_conf else ''}
     </div>
     {f'<p class="label">Technique</p><p>{esc(technique)}</p>' if technique else ''}
+    {_compliance_block(compliance, esc) if compliance else ''}
     {f'<p class="label">Reviewer note</p><p>{esc(fp_reason)}</p>' if fp_reason else ''}
     {f'<div class="remediation"><strong>Remediation:</strong> {esc(remediation)}</div>' if remediation else ''}
   </div>
