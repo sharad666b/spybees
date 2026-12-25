@@ -19,13 +19,13 @@ log = logging.getLogger("agent_tools")
 # ── Wordlist paths (inside spybees-tools container) ───────────────────────────
 
 _WORDLISTS: Dict[str, str] = {
-    "common":    "/usr/share/wordlists/dirb/common.txt",
-    "big":       "/usr/share/wordlists/dirb/big.txt",
-    "api":       "/usr/share/seclists/Discovery/Web-Content/api/api-endpoints.txt",
-    "params":    "/usr/share/seclists/Discovery/Web-Content/burp-parameter-names.txt",
-    "subdomains": "/usr/share/seclists/Discovery/DNS/subdomains-top1million-5000.txt",
+    "common":    "/scans/wordlists/common.txt",
+    "big":       "/scans/wordlists/common.txt",
+    "api":       "/scans/wordlists/common.txt",
+    "params":    "/root/nuclei-templates/helpers/wordlists/params.txt",
+    "subdomains": "/scans/wordlists/common.txt",
 }
-_WORDLIST_FALLBACK = "/usr/share/wordlists/dirb/common.txt"
+_WORDLIST_FALLBACK = "/scans/wordlists/common.txt"
 
 
 def _get_wordlist(name: str) -> str:
@@ -288,10 +288,8 @@ def _build_nmap(p: Dict) -> List[str]:
 
 def _build_ffuf(p: Dict) -> List[str]:
     wordlist = _get_wordlist(p.get("wordlist", "common"))
-    cmd = [
-        "ffuf", "-u", _resolve_url(p), "-w", wordlist,
-        "-o", "/tmp/ffuf_agent.json", "-of", "json",
-    ]
+    # No -o/-of: output goes to stdout so _run_in_tools_container can capture it.
+    cmd = ["ffuf", "-u", _resolve_url(p), "-w", wordlist, "-v"]
     if p.get("method"):
         cmd += ["-X", p["method"]]
     if p.get("data"):
@@ -307,7 +305,7 @@ def _build_ffuf(p: Dict) -> List[str]:
 
 
 def _build_whatweb(p: Dict) -> List[str]:
-    return ["whatweb", "--color=never", "--log-json=-", _resolve_url(p)]
+    return ["whatweb", "--color=never", "--log-json", "/dev/stdout", _resolve_url(p)]
 
 
 def _build_curl(p: Dict) -> List[str]:
@@ -397,15 +395,27 @@ def _parse_nmap(stdout: str, stderr: str) -> Dict:
 
 
 def _parse_whatweb(stdout: str, stderr: str) -> Dict:
+    import re
     techs: List[str] = []
-    for line in stdout.splitlines():
+    # whatweb --log-json emits a pretty-printed JSON array followed by
+    # console output. Extract the first [...] block greedily.
+    m = re.search(r"\[\s*\{[\s\S]*?\}\s*\]", stdout)
+    if m:
         try:
-            entries = json.loads(line)
+            entries = json.loads(m.group(0))
             if isinstance(entries, list):
                 for entry in entries:
                     techs.extend(entry.get("plugins", {}).keys())
-        except Exception:
+        except (json.JSONDecodeError, AttributeError):
             pass
+    # Fallback: parse console format "URL [status] Plugin[...], Plugin2, ..."
+    if not techs:
+        for line in stdout.splitlines():
+            if "[" not in line or "]" not in line:
+                continue
+            for part in re.findall(r"(?:^|,\s*)([A-Za-z][\w\-]+)(?:\[|,|$)", line):
+                if part not in ("GET", "POST", "OK", "Found", "Moved", "HTTP"):
+                    techs.append(part)
     return {"technologies": list(dict.fromkeys(techs))}
 
 

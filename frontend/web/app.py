@@ -5085,6 +5085,126 @@ def api_agent_sessions():
     return jsonify({'success': True, 'sessions': sessions, 'total': len(sessions)})
 
 
+# ── VAPT Campaign routes ──────────────────────────────────────────────────────
+
+@app.route('/campaign')
+def campaign_page():
+    return render_template('campaign.html')
+
+
+@app.route('/api/campaign/start', methods=['POST'])
+def api_campaign_start():
+    """Start a full VAPT campaign against one or more targets."""
+    try:
+        from bughunter_addon import vapt_pipeline
+    except ImportError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+    data = request.get_json(force=True, silent=True) or {}
+    raw_targets = data.get('targets', '')
+    if isinstance(raw_targets, str):
+        targets = [t.strip() for t in raw_targets.splitlines() if t.strip()]
+    elif isinstance(raw_targets, list):
+        targets = [str(t).strip() for t in raw_targets if str(t).strip()]
+    else:
+        targets = []
+
+    if not targets:
+        return jsonify({'success': False, 'error': 'No targets provided'}), 400
+    if len(targets) > 20:
+        return jsonify({'success': False, 'error': 'Max 20 targets per campaign'}), 400
+
+    auth_cookies = data.get('auth_cookies') or {}
+    if isinstance(auth_cookies, str):
+        # Accept "key=value; key2=value2" format
+        auth_cookies = dict(
+            part.strip().split('=', 1)
+            for part in auth_cookies.split(';')
+            if '=' in part.strip()
+        )
+
+    try:
+        campaign_id = vapt_pipeline.create_campaign(
+            targets=targets,
+            auth_cookies=auth_cookies,
+            max_vectors_per_target=int(data.get('max_vectors', 5)),
+            max_iterations_per_vector=int(data.get('max_iterations', 10)),
+            ffuf_wordlist=data.get('wordlist', 'common'),
+        )
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+    return jsonify({'success': True, 'campaign_id': campaign_id, 'targets': targets})
+
+
+@app.route('/api/campaign/<campaign_id>/status', methods=['GET'])
+def api_campaign_status(campaign_id):
+    """Poll campaign status and per-target progress."""
+    try:
+        from bughunter_addon import vapt_pipeline
+    except ImportError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+    campaign = vapt_pipeline.get_campaign(campaign_id)
+    if campaign is None:
+        return jsonify({'success': False, 'error': 'Campaign not found'}), 404
+
+    return jsonify({'success': True, **campaign.to_status_dict()})
+
+
+@app.route('/api/campaign/<campaign_id>/stop', methods=['POST'])
+def api_campaign_stop(campaign_id):
+    """Stop a running campaign."""
+    try:
+        from bughunter_addon import vapt_pipeline
+    except ImportError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+    stopped = vapt_pipeline.stop_campaign(campaign_id)
+    if stopped:
+        return jsonify({'success': True, 'message': 'Campaign stop signal sent'})
+    return jsonify({'success': False, 'error': 'Campaign not found'}), 404
+
+
+@app.route('/api/campaign/<campaign_id>/report', methods=['GET'])
+def api_campaign_report(campaign_id):
+    """Download the campaign HTML report."""
+    try:
+        from bughunter_addon import vapt_pipeline, report_builder
+    except ImportError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+    campaign = vapt_pipeline.get_campaign(campaign_id)
+    if campaign is None:
+        return jsonify({'success': False, 'error': 'Campaign not found'}), 404
+
+    fmt = request.args.get('format', 'html')
+    if fmt == 'json':
+        data = report_builder.build_json_report(campaign)
+        return jsonify(data)
+
+    html = report_builder.build_html_report(campaign)
+    from flask import Response
+    return Response(
+        html,
+        mimetype='text/html',
+        headers={
+            'Content-Disposition': f'attachment; filename="vapt_{campaign_id[:8]}.html"'
+        }
+    )
+
+
+@app.route('/api/campaigns', methods=['GET'])
+def api_campaigns_list():
+    """List all campaigns."""
+    try:
+        from bughunter_addon import vapt_pipeline
+    except ImportError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+    return jsonify({'success': True, 'campaigns': vapt_pipeline.list_campaigns()})
+
+
 if __name__ == '__main__':
     os.makedirs('reports', exist_ok=True)
     os.makedirs('uploads', exist_ok=True)

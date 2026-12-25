@@ -1,0 +1,502 @@
+{% extends "base.html" %}
+
+{% block title %}VAPT Campaign — SpyBees{% endblock %}
+{% block topbar_icon %}bullseye{% endblock %}
+{% block topbar_title %}VAPT Campaign — End-to-End Autonomous Pentest{% endblock %}
+
+{% block extra_css %}
+<style>
+.cmp-wrap    { display:flex; gap:18px; align-items:flex-start; }
+.cmp-left    { flex:0 0 340px; display:flex; flex-direction:column; gap:14px; }
+.cmp-right   { flex:1; min-width:0; display:flex; flex-direction:column; gap:14px; }
+
+@media(max-width:900px){
+  .cmp-wrap  { flex-direction:column; }
+  .cmp-left  { flex:none; width:100%; }
+}
+
+.cmp-card {
+  background: var(--bg-card, #fff);
+  border: 1.5px solid var(--border-color, #e5e7eb);
+  border-radius: 12px;
+  padding: 18px 20px;
+}
+.cmp-card-title {
+  font-weight: 700; font-size: 13px; color: var(--text-main);
+  display: flex; align-items: center; gap: 8px; margin-bottom: 14px;
+}
+.cmp-card-title i { color: var(--accent, #7c3aed); font-size: 15px; }
+
+.cmp-label { font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 5px; }
+.cmp-input, .cmp-select, .cmp-textarea {
+  width: 100%; border: 1.5px solid var(--border-color,#e5e7eb);
+  border-radius: 8px; padding: 8px 11px; font-size: 13px;
+  background: var(--bg-input,#fff); color: var(--text-main);
+  outline: none;
+}
+.cmp-textarea { resize: vertical; min-height: 110px; font-family: monospace; font-size: 12px; }
+.cmp-input:focus, .cmp-textarea:focus, .cmp-select:focus { border-color: var(--accent,#7c3aed); }
+
+.btn-launch {
+  width: 100%; padding: 11px; border-radius: 9px; border: none;
+  background: var(--accent,#7c3aed); color: #fff; font-size: 14px;
+  font-weight: 600; cursor: pointer; display: flex; align-items: center;
+  justify-content: center; gap: 8px;
+}
+.btn-launch:disabled { opacity: .5; cursor: not-allowed; }
+.btn-stop {
+  width: 100%; padding: 10px; border-radius: 9px; border: 1.5px solid #e74c3c;
+  background: transparent; color: #e74c3c; font-size: 13px;
+  font-weight: 600; cursor: pointer; display: none;
+}
+
+/* Target cards */
+.target-card {
+  border: 1.5px solid var(--border-color,#e5e7eb);
+  border-radius: 10px; overflow: hidden; margin-bottom: 12px;
+}
+.target-header {
+  display: flex; align-items: center; gap: 10px; padding: 12px 16px;
+  background: var(--bg-hover, #f8fafc); border-bottom: 1.5px solid var(--border-color,#e5e7eb);
+  cursor: pointer;
+}
+.target-name { font-weight: 600; font-size: 13px; flex: 1; }
+.target-body { padding: 14px 16px; }
+
+/* Status badges */
+.badge {
+  display: inline-block; font-size: 10px; font-weight: 700;
+  padding: 2px 7px; border-radius: 10px; text-transform: uppercase;
+  letter-spacing: .4px;
+}
+.badge-queued   { background: #f1f5f9; color: #64748b; }
+.badge-recon    { background: #dbeafe; color: #1d4ed8; }
+.badge-planning { background: #ede9fe; color: #7c3aed; }
+.badge-attacking{ background: #fef3c7; color: #d97706; }
+.badge-done     { background: #dcfce7; color: #16a34a; }
+.badge-error    { background: #fee2e2; color: #dc2626; }
+.badge-stopped  { background: #f1f5f9; color: #64748b; }
+
+/* Severity badges */
+.sev-critical { background: #fee2e2; color: #c0392b; }
+.sev-high     { background: #fef3c7; color: #b45309; }
+.sev-medium   { background: #fed7aa; color: #c2410c; }
+.sev-low      { background: #d1fae5; color: #065f46; }
+.sev-info     { background: #dbeafe; color: #1e40af; }
+
+/* Log panel */
+.cmp-log {
+  font-family: monospace; font-size: 11px; color: var(--text-muted);
+  background: var(--bg-code, #f8fafc);
+  border: 1px solid var(--border-color,#e5e7eb);
+  border-radius: 8px; padding: 10px 12px;
+  max-height: 180px; overflow-y: auto;
+  white-space: pre-wrap; word-break: break-all;
+}
+
+/* Finding rows */
+.finding-row {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 10px 0; border-bottom: 1px solid var(--border-color,#f1f5f9);
+}
+.finding-row:last-child { border-bottom: none; }
+
+/* Stats row */
+.stat-row { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.stat-box {
+  background: var(--bg-hover,#f8fafc); border: 1px solid var(--border-color,#e5e7eb);
+  border-radius: 8px; padding: 8px 14px; text-align: center; flex: 1; min-width: 80px;
+}
+.stat-box .num { font-size: 22px; font-weight: 700; color: var(--text-main); }
+.stat-box .lbl { font-size: 10px; color: var(--text-muted); text-transform: uppercase; }
+
+/* Phase progress bar */
+.phase-bar { display: flex; gap: 4px; margin: 8px 0; }
+.phase-step {
+  flex: 1; height: 5px; border-radius: 3px;
+  background: var(--border-color,#e5e7eb);
+  transition: background .3s;
+}
+.phase-step.done    { background: #22c55e; }
+.phase-step.active  { background: #7c3aed; }
+.phase-step.error   { background: #ef4444; }
+
+/* Campaign history */
+.hist-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 0; border-bottom: 1px solid var(--border-color,#f1f5f9);
+  font-size: 12px; cursor: pointer;
+}
+.hist-row:hover { background: var(--bg-hover,#f8fafc); border-radius: 6px; padding-left: 6px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="cmp-wrap">
+
+  <!-- ── LEFT: config panel ── -->
+  <div class="cmp-left">
+
+    <div class="cmp-card">
+      <div class="cmp-card-title">
+        <i class="bi bi-bullseye"></i> New Campaign
+      </div>
+
+      <div class="cmp-label">Targets (one per line)</div>
+      <textarea id="targetsInput" class="cmp-textarea" rows="6"
+        placeholder="http://target1.com&#10;192.168.1.10&#10;https://app.example.com/api"></textarea>
+
+      <div style="margin-top:12px" class="cmp-label">Auth Cookies (optional)</div>
+      <input id="authCookies" class="cmp-input" placeholder="PHPSESSID=abc; security=low" />
+
+      <div style="margin-top:12px;display:flex;gap:10px;">
+        <div style="flex:1">
+          <div class="cmp-label">Max Vectors/Target</div>
+          <select id="maxVectors" class="cmp-select">
+            <option value="3">3 — Fast</option>
+            <option value="5" selected>5 — Balanced</option>
+            <option value="8">8 — Thorough</option>
+          </select>
+        </div>
+        <div style="flex:1">
+          <div class="cmp-label">Max Iters/Vector</div>
+          <select id="maxIters" class="cmp-select">
+            <option value="6">6 — Quick</option>
+            <option value="10" selected>10 — Standard</option>
+            <option value="15">15 — Deep</option>
+          </select>
+        </div>
+      </div>
+
+      <div style="margin-top:12px" class="cmp-label">Wordlist (directory fuzzing)</div>
+      <select id="wordlist" class="cmp-select">
+        <option value="common" selected>common (dirb)</option>
+        <option value="big">big (dirb)</option>
+        <option value="api">api endpoints</option>
+      </select>
+
+      <button id="btnLaunch" class="btn-launch" style="margin-top:16px" onclick="launchCampaign()">
+        <i class="bi bi-play-fill"></i> Launch Campaign
+      </button>
+      <button id="btnStop" class="btn-stop" style="margin-top:8px" onclick="stopCampaign()">
+        <i class="bi bi-stop-fill"></i> Stop Campaign
+      </button>
+    </div>
+
+    <!-- Summary stats (shown while running) -->
+    <div class="cmp-card" id="statsCard" style="display:none">
+      <div class="cmp-card-title"><i class="bi bi-graph-up"></i> Live Stats</div>
+      <div class="stat-row">
+        <div class="stat-box"><div class="num" id="statTargets">0</div><div class="lbl">Targets</div></div>
+        <div class="stat-box"><div class="num" id="statFindings">0</div><div class="lbl">Findings</div></div>
+        <div class="stat-box"><div class="num" id="statDuration">0s</div><div class="lbl">Elapsed</div></div>
+      </div>
+    </div>
+
+    <!-- Report download (shown when done) -->
+    <div class="cmp-card" id="reportCard" style="display:none">
+      <div class="cmp-card-title"><i class="bi bi-file-earmark-bar-graph-fill"></i> Report</div>
+      <a id="btnReportHtml" href="#" target="_blank"
+         style="display:block;padding:9px 14px;border-radius:8px;background:var(--accent,#7c3aed);color:#fff;text-align:center;text-decoration:none;font-size:13px;font-weight:600;margin-bottom:8px">
+        <i class="bi bi-filetype-html"></i> Download HTML Report
+      </a>
+      <a id="btnReportJson" href="#" target="_blank"
+         style="display:block;padding:9px 14px;border-radius:8px;border:1.5px solid var(--border-color,#e5e7eb);color:var(--text-main);text-align:center;text-decoration:none;font-size:13px">
+        <i class="bi bi-braces"></i> Download JSON
+      </a>
+    </div>
+
+    <!-- Past campaigns -->
+    <div class="cmp-card">
+      <div class="cmp-card-title"><i class="bi bi-clock-history"></i> Past Campaigns</div>
+      <div id="historyList"><span style="color:var(--text-muted);font-size:12px">No campaigns yet.</span></div>
+    </div>
+
+  </div><!-- /left -->
+
+  <!-- ── RIGHT: live results ── -->
+  <div class="cmp-right">
+
+    <div class="cmp-card" id="emptyState">
+      <div style="text-align:center;padding:40px 20px;color:var(--text-muted)">
+        <i class="bi bi-bullseye" style="font-size:48px;opacity:.3;display:block;margin-bottom:12px"></i>
+        <div style="font-size:15px;font-weight:600;margin-bottom:6px">No Active Campaign</div>
+        <div style="font-size:13px">Enter targets on the left and click Launch Campaign.</div>
+      </div>
+    </div>
+
+    <div id="campaignResults" style="display:none">
+
+      <!-- Campaign header -->
+      <div class="cmp-card">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+          <div>
+            <div style="font-weight:700;font-size:15px" id="cmpTitle">Campaign</div>
+            <div style="font-size:12px;color:var(--text-muted)" id="cmpMeta"></div>
+          </div>
+          <span class="badge badge-running" id="cmpStatus" style="margin-left:auto">running</span>
+        </div>
+      </div>
+
+      <!-- Per-target cards -->
+      <div id="targetCards"></div>
+
+      <!-- All findings table -->
+      <div class="cmp-card" id="findingsCard" style="display:none">
+        <div class="cmp-card-title"><i class="bi bi-bug-fill"></i> All Findings</div>
+        <div id="findingsTable"></div>
+      </div>
+
+    </div>
+
+  </div><!-- /right -->
+</div><!-- /wrap -->
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let _campaignId = null;
+let _pollTimer  = null;
+let _startTime  = null;
+
+// ── Launch ───────────────────────────────────────────────────────────────────
+function launchCampaign() {
+  const targets = document.getElementById('targetsInput').value.trim();
+  if (!targets) { alert('Enter at least one target.'); return; }
+
+  const btn = document.getElementById('btnLaunch');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Launching...';
+
+  const payload = {
+    targets: targets,
+    auth_cookies: document.getElementById('authCookies').value.trim(),
+    max_vectors:  parseInt(document.getElementById('maxVectors').value),
+    max_iterations: parseInt(document.getElementById('maxIters').value),
+    wordlist:     document.getElementById('wordlist').value,
+  };
+
+  fetch('/api/campaign/start', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload),
+  })
+  .then(r => r.json())
+  .then(d => {
+    if (!d.success) { alert('Error: ' + d.error); resetLaunchBtn(); return; }
+    _campaignId = d.campaign_id;
+    _startTime  = Date.now();
+    document.getElementById('emptyState').style.display    = 'none';
+    document.getElementById('campaignResults').style.display = '';
+    document.getElementById('statsCard').style.display     = '';
+    document.getElementById('reportCard').style.display    = 'none';
+    document.getElementById('btnStop').style.display       = 'block';
+    document.getElementById('cmpTitle').textContent = 'Campaign ' + _campaignId.substring(0,8);
+    document.getElementById('cmpMeta').textContent = d.targets.length + ' target(s)';
+    document.getElementById('cmpStatus').textContent = 'running';
+    document.getElementById('cmpStatus').className = 'badge badge-attacking';
+    document.getElementById('targetCards').innerHTML = '';
+    document.getElementById('findingsCard').style.display = 'none';
+    startPolling();
+    loadHistory();
+  })
+  .catch(e => { alert('Network error: ' + e); resetLaunchBtn(); });
+}
+
+function resetLaunchBtn() {
+  const btn = document.getElementById('btnLaunch');
+  btn.disabled = false;
+  btn.innerHTML = '<i class="bi bi-play-fill"></i> Launch Campaign';
+}
+
+// ── Stop ─────────────────────────────────────────────────────────────────────
+function stopCampaign() {
+  if (!_campaignId) return;
+  fetch('/api/campaign/' + _campaignId + '/stop', { method: 'POST' })
+    .then(r => r.json())
+    .then(d => { if (!d.success) alert('Stop error: ' + d.error); });
+}
+
+// ── Polling ───────────────────────────────────────────────────────────────────
+function startPolling() {
+  if (_pollTimer) clearInterval(_pollTimer);
+  _pollTimer = setInterval(poll, 4000);
+  poll();
+}
+
+function poll() {
+  if (!_campaignId) return;
+  fetch('/api/campaign/' + _campaignId + '/status')
+    .then(r => r.json())
+    .then(renderStatus)
+    .catch(() => {});
+}
+
+// ── Render ────────────────────────────────────────────────────────────────────
+function renderStatus(d) {
+  if (!d.success) return;
+
+  // Stats
+  const elapsed = _startTime ? Math.round((Date.now() - _startTime) / 1000) : 0;
+  document.getElementById('statTargets').textContent  = d.targets.length;
+  document.getElementById('statFindings').textContent = d.total_findings;
+  document.getElementById('statDuration').textContent = fmtDur(elapsed);
+
+  // Status badge
+  const badge = document.getElementById('cmpStatus');
+  badge.textContent = d.status;
+  badge.className   = 'badge badge-' + d.status;
+
+  // Per-target cards
+  const container = document.getElementById('targetCards');
+  d.targets.forEach(t => {
+    const id = 'tc-' + btoa(t.target).replace(/[^a-z0-9]/gi,'').substring(0,16);
+    let card = document.getElementById(id);
+    if (!card) {
+      card = document.createElement('div');
+      card.id = id;
+      card.className = 'cmp-card target-card';
+      container.appendChild(card);
+    }
+    card.innerHTML = renderTarget(t);
+  });
+
+  // All findings
+  const allFindings = d.targets.flatMap(t => t.findings || []);
+  if (allFindings.length) {
+    document.getElementById('findingsCard').style.display = '';
+    document.getElementById('findingsTable').innerHTML = renderFindings(allFindings);
+  }
+
+  // Done / stopped
+  if (d.status === 'done' || d.status === 'stopped') {
+    if (_pollTimer) { clearInterval(_pollTimer); _pollTimer = null; }
+    resetLaunchBtn();
+    document.getElementById('btnStop').style.display = 'none';
+    // Show report download
+    if (d.report_html || d.status === 'done') {
+      document.getElementById('reportCard').style.display = '';
+      document.getElementById('btnReportHtml').href =
+        '/api/campaign/' + _campaignId + '/report?format=html';
+      document.getElementById('btnReportJson').href =
+        '/api/campaign/' + _campaignId + '/report?format=json';
+    }
+    loadHistory();
+  }
+}
+
+function renderTarget(t) {
+  const phase = phaseIndex(t.status);
+  const phases = ['recon','planning','attacking','done'];
+  const phaseBars = phases.map((p, i) => {
+    let cls = '';
+    if (t.status === 'error' && i === phase) cls = 'error';
+    else if (i < phase) cls = 'done';
+    else if (i === phase && t.status !== 'done') cls = 'active';
+    else if (t.status === 'done') cls = 'done';
+    return `<div class="phase-step ${cls}"></div>`;
+  }).join('');
+
+  const techs = (t.technologies || []).slice(0,6)
+    .map(x => `<span style="display:inline-block;background:#f1f5f9;border-radius:10px;padding:1px 7px;font-size:11px;margin:2px">${x}</span>`)
+    .join('') || '';
+
+  const findingRows = (t.findings || []).slice(0,5).map(f => {
+    const sev = (f.severity || 'info').toLowerCase();
+    return `<div class="finding-row">
+      <span class="badge sev-${sev}">${sev}</span>
+      <span style="font-size:12px;flex:1">${esc(f.title || f.type || 'Finding')}</span>
+    </div>`;
+  }).join('');
+
+  const logLines = (t.log || []).slice(-20).join('\n');
+
+  return `
+<div class="target-header">
+  <span class="badge badge-${t.status}">${t.status}</span>
+  <span class="target-name">${esc(t.target)}</span>
+  <span style="font-size:11px;color:var(--text-muted)">${fmtDur(t.duration_sec||0)}</span>
+  <span style="font-size:11px;color:var(--text-muted);margin-left:6px">${(t.findings||[]).length} finding(s)</span>
+</div>
+<div class="target-body">
+  <div class="phase-bar">${phaseBars}</div>
+  ${techs ? `<div style="margin:8px 0">${techs}</div>` : ''}
+  ${(t.open_ports||[]).length ? `<div style="font-size:11px;color:var(--text-muted);margin-bottom:6px">Ports: ${t.open_ports.map(p=>p.port+'/'+p.service).join(', ')}</div>` : ''}
+  ${findingRows}
+  ${t.error ? `<div style="color:#dc2626;font-size:12px;margin-top:6px">Error: ${esc(t.error)}</div>` : ''}
+  <div class="cmp-log" style="margin-top:8px">${esc(logLines)}</div>
+</div>`;
+}
+
+function renderFindings(findings) {
+  if (!findings.length) return '<span style="color:var(--text-muted);font-size:13px">No findings.</span>';
+  const rows = findings.map(f => {
+    const sev = (f.severity || 'info').toLowerCase();
+    return `<div class="finding-row">
+      <span class="badge sev-${sev}" style="min-width:60px;text-align:center">${sev}</span>
+      <div style="flex:1;min-width:0">
+        <div style="font-weight:600;font-size:13px">${esc(f.title || f.vuln_type || 'Finding')}</div>
+        <div style="font-size:11px;color:var(--text-muted)">${esc(f.url || f._target || '')}</div>
+        ${f.description ? `<div style="font-size:12px;margin-top:4px">${esc((f.description+'').substring(0,200))}</div>` : ''}
+      </div>
+      ${f.exploited ? '<span style="color:#16a34a;font-size:11px;font-weight:700">✓ Exploited</span>' : ''}
+    </div>`;
+  }).join('');
+  return rows;
+}
+
+function phaseIndex(status) {
+  return {queued:0, recon:0, planning:1, attacking:2, done:3, error:3, stopped:3}[status] || 0;
+}
+
+// ── History ───────────────────────────────────────────────────────────────────
+function loadHistory() {
+  fetch('/api/campaigns')
+    .then(r => r.json())
+    .then(d => {
+      if (!d.success) return;
+      const list = document.getElementById('historyList');
+      if (!d.campaigns.length) {
+        list.innerHTML = '<span style="color:var(--text-muted);font-size:12px">No campaigns yet.</span>';
+        return;
+      }
+      list.innerHTML = d.campaigns.slice(0,10).map(c => `
+<div class="hist-row" onclick="loadCampaign('${c.campaign_id}')">
+  <span class="badge badge-${c.status}">${c.status}</span>
+  <span style="font-weight:600;font-size:12px;flex:1">${c.campaign_id.substring(0,8)}</span>
+  <span style="font-size:11px;color:var(--text-muted)">${c.targets} target(s)</span>
+  <span style="font-size:11px;color:var(--text-muted)">${c.findings} findings</span>
+</div>`).join('');
+    })
+    .catch(() => {});
+}
+
+function loadCampaign(id) {
+  _campaignId = id;
+  _startTime  = Date.now();
+  document.getElementById('emptyState').style.display    = 'none';
+  document.getElementById('campaignResults').style.display = '';
+  document.getElementById('statsCard').style.display     = '';
+  document.getElementById('cmpTitle').textContent = 'Campaign ' + id.substring(0,8);
+  document.getElementById('targetCards').innerHTML = '';
+  document.getElementById('findingsCard').style.display = 'none';
+  startPolling();
+}
+
+// ── Utils ─────────────────────────────────────────────────────────────────────
+function fmtDur(secs) {
+  secs = Math.round(secs);
+  if (secs < 60) return secs + 's';
+  const m = Math.floor(secs/60), s = secs % 60;
+  if (m < 60) return m + 'm ' + s + 's';
+  return Math.floor(m/60) + 'h ' + (m%60) + 'm';
+}
+
+function esc(s) {
+  return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// Init
+document.addEventListener('DOMContentLoaded', loadHistory);
+</script>
+{% endblock %}

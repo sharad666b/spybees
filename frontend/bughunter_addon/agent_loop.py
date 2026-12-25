@@ -39,42 +39,17 @@ class _LLMError(RuntimeError):
 
 
 def _llm_call(prompt: str, system: str, num_predict: int = 4096) -> str:
-    """Direct Ollama call — works with both reasoning and standard models.
-
-    Unlike bughunter_addon/llm.py, this does NOT require the </think> format
-    so it works with llama3.2 and any other non-reasoning model. When running
-    Foundation-Sec-8B-Reasoning it strips the reasoning section automatically.
-    """
-    url   = _cfg.current_llm_url()
-    model = _cfg.current_llm_model()
-    payload = {
-        "model": model,
-        "prompt": prompt,
-        "system": system,
-        "stream": False,
-        "options": {
-            "temperature": 0.1,
-            "num_predict": num_predict,
-            "num_ctx": _cfg.LLM_NUM_CTX,
-        },
-    }
+    """Call the configured LLM provider (ollama / anthropic / openai)."""
+    from . import llm_dispatch
     try:
-        r = _requests.post(
-            url + "/api/generate",
-            json=payload,
-            timeout=_cfg.current_llm_timeout(),
+        return llm_dispatch.generate_text(
+            prompt=prompt,
+            system=system,
+            num_predict=num_predict,
+            temperature=0.1,
         )
-        r.raise_for_status()
-        raw = r.json().get("response", "")
-    except _requests.exceptions.ConnectionError as exc:
-        raise _LLMError(f"LLM unreachable: {exc}") from exc
-    except Exception as exc:
+    except llm_dispatch.LLMDispatchError as exc:
         raise _LLMError(str(exc)) from exc
-
-    # Strip reasoning tokens when using Foundation-Sec-8B-Reasoning
-    if "</think>" in raw:
-        raw = raw.split("</think>", 1)[1].strip()
-    return raw
 
 _MAX_HISTORY_IN_PROMPT = 4
 _TOOLS_SCHEMA_EVERY_N   = 8

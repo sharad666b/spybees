@@ -1,0 +1,449 @@
+"""VAPT Pipeline — multi-target campaign orchestrator.
+
+Runs the full end-to-end pipeline for each target:
+  1. Recon (nmap + whatweb + nuclei + ffuf)
+  2. Attack planning (LLM-driven from recon profile)
+  3. Attack execution (agent_loop session per vector)
+  4. Report building (HTML + JSON)
+
+Usage:
+    cid = create_campaign(["http://target1.com", "192.168.1.10"], ...)
+    # poll:
+    get_campaign(cid)
+    # stop:
+    stop_campaign(cid)
+"""
+from __future__ import annotations
+
+import logging
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
+
+from . import config as _cfg
+from .attack_planner import AttackPlan, AttackVector, plan_attacks
+from .recon_phase import TargetProfile, run_recon
+
+log = logging.getLogger("vapt_pipeline")
+
+
+# ── Status constants ──────────────────────────────────────────────────────────
+
+class TargetStatus:
+    QUEUED    = "queued"
+    RECON     = "recon"
+    PLANNING  = "planning"
+    ATTACKING = "attacking"
+    DONE      = "done"
+    ERROR     = "error"
+    STOPPED   = "stopped"
+
+
+class CampaignStatus:
+    RUNNING = "running"
+    DONE    = "done"
+    STOPPED = "stopped"
+    ERROR   = "error"
+
+
+# ── Dataclasses ───────────────────────────────────────────────────────────────
+
+@dataclass
+class VectorResult:
+    vector_id: str
+    title: str
+    technique: str
+    target_url: str
+    objective: str
+    session_id: str
+    status: str           # running, done, stopped, error
+    findings: List[Dict] = field(default_factory=list)
+    exploited: bool = False
+    iterations: int = 0
+    duration_sec: float = 0.0
+    error: str = ""
+
+
+@dataclass
+class CampaignTarget:
+    target: str
+    status: str = TargetStatus.QUEUED
+    profile: Optional[TargetProfile] = None
+    plan: Optional[AttackPlan] = None
+    vector_results: List[VectorResult] = field(default_factory=list)
+    log: List[str] = field(default_factory=list)
+    started_at: Optional[float] = None
+    completed_at: Optional[float] = None
+    error: str = ""
+
+    @property
+    def all_findings(self) -> List[Dict]:
+        seen: set = set()
+        out: List[Dict] = []
+        for vr in self.vector_results:
+            for f in vr.findings:
+                key = (f.get("vuln_type", ""), f.get("url", ""), f.get("title", ""))
+                if key not in seen:
+                    seen.add(key)
+                    out.append({**f, "_vector": vr.title, "_target": self.target})
+        return out
+
+    @property
+    def duration_sec(self) -> float:
+        if self.started_at is None:
+            return 0.0
+        end = self.completed_at or time.time()
+        return round(end - self.started_at, 1)
+
+    def emit(self, msg: str) -> None:
+        ts = time.strftime("%H:%M:%S")
+        self.log.append(f"[{ts}] {msg}")
+        log.info("[%s] %s", self.target, msg)
+
+
+@dataclass
+class VaptCampaign:
+    campaign_id: str
+    targets: List[CampaignTarget]
+    status: str = CampaignStatus.RUNNING
+    created_at: float = field(default_factory=time.time)
+    report_html: Optional[str] = None    # path
+    report_json: Optional[str] = None    # path
+    _stop_event: threading.Event = field(default_factory=threading.Event, compare=False, repr=False)
+
+    @property
+    def all_findings(self) -> List[Dict]:
+        out: List[Dict] = []
+        for ct in self.targets:
+            out.extend(ct.all_findings)
+        return out
+
+    @property
+    def total_duration_sec(self) -> float:
+        return round(time.time() - self.created_at, 1)
+
+    def to_status_dict(self) -> Dict:
+        targets_out = []
+        for ct in self.targets:
+            targets_out.append({
+                "target": ct.target,
+                "status": ct.status,
+                "log": ct.log[-50:],
+                "findings": ct.all_findings,
+                "duration_sec": ct.duration_sec,
+                "open_ports": (ct.profile.open_ports[:10] if ct.profile else []),
+                "technologies": (ct.profile.technologies[:10] if ct.profile else []),
+                "nuclei_findings": (ct.profile.nuclei_findings[:10] if ct.profile else []),
+                "ffuf_paths": (ct.profile.ffuf_paths[:20] if ct.profile else []),
+                "attack_vectors": (
+                    [
+                        {
+                            "id": v.id, "title": v.title,
+                            "technique": v.technique, "priority": v.priority,
+                            "target_url": v.target_url,
+                        }
+                        for v in ct.plan.sorted_vectors()
+                    ]
+                    if ct.plan else []
+                ),
+                "vector_results": [
+                    {
+                        "vector_id": vr.vector_id,
+                        "title": vr.title,
+                        "technique": vr.technique,
+                        "status": vr.status,
+                        "exploited": vr.exploited,
+                        "findings": len(vr.findings),
+                        "iterations": vr.iterations,
+                        "duration_sec": vr.duration_sec,
+                        "error": vr.error,
+                    }
+                    for vr in ct.vector_results
+                ],
+                "error": ct.error,
+            })
+        return {
+            "campaign_id": self.campaign_id,
+            "status": self.status,
+            "created_at": self.created_at,
+            "total_duration_sec": self.total_duration_sec,
+            "targets": targets_out,
+            "total_findings": len(self.all_findings),
+            "report_html": self.report_html,
+            "report_json": self.report_json,
+        }
+
+
+# ── Global campaign registry ──────────────────────────────────────────────────
+
+_campaigns: Dict[str, VaptCampaign] = {}
+_lock = threading.Lock()
+
+
+def create_campaign(
+    targets: List[str],
+    auth_cookies: Optional[Dict[str, str]] = None,
+    max_vectors_per_target: int = 5,
+    max_iterations_per_vector: int = 10,
+    ffuf_wordlist: str = "common",
+) -> str:
+    """Create and immediately start a VAPT campaign. Returns campaign_id."""
+    campaign_id = str(uuid.uuid4())[:12]
+    ct_list = [CampaignTarget(target=t.strip()) for t in targets if t.strip()]
+    if not ct_list:
+        raise ValueError("No valid targets provided")
+
+    campaign = VaptCampaign(
+        campaign_id=campaign_id,
+        targets=ct_list,
+    )
+    with _lock:
+        _campaigns[campaign_id] = campaign
+
+    opts = {
+        "auth_cookies": auth_cookies or {},
+        "max_vectors_per_target": max_vectors_per_target,
+        "max_iterations_per_vector": max_iterations_per_vector,
+        "ffuf_wordlist": ffuf_wordlist,
+    }
+
+    t = threading.Thread(
+        target=_run_campaign,
+        args=(campaign_id, opts),
+        daemon=True,
+        name=f"campaign-{campaign_id[:8]}",
+    )
+    t.start()
+    log.info("[pipeline] campaign %s started: %d targets", campaign_id, len(ct_list))
+    return campaign_id
+
+
+def get_campaign(campaign_id: str) -> Optional[VaptCampaign]:
+    with _lock:
+        return _campaigns.get(campaign_id)
+
+
+def list_campaigns() -> List[Dict]:
+    with _lock:
+        return [
+            {
+                "campaign_id": c.campaign_id,
+                "status": c.status,
+                "targets": len(c.targets),
+                "findings": len(c.all_findings),
+                "created_at": c.created_at,
+                "duration_sec": c.total_duration_sec,
+            }
+            for c in _campaigns.values()
+        ]
+
+
+def stop_campaign(campaign_id: str) -> bool:
+    with _lock:
+        campaign = _campaigns.get(campaign_id)
+    if campaign is None:
+        return False
+    campaign._stop_event.set()
+    return True
+
+
+# ── Campaign runner ───────────────────────────────────────────────────────────
+
+def _run_campaign(campaign_id: str, opts: Dict) -> None:
+    with _lock:
+        campaign = _campaigns.get(campaign_id)
+    if campaign is None:
+        return
+
+    auth_cookies = opts.get("auth_cookies", {})
+    max_vectors = opts.get("max_vectors_per_target", 5)
+    max_iters = opts.get("max_iterations_per_vector", 10)
+    ffuf_wordlist = opts.get("ffuf_wordlist", "common")
+
+    try:
+        for ct in campaign.targets:
+            if campaign._stop_event.is_set():
+                ct.status = TargetStatus.STOPPED
+                continue
+            _process_target(campaign, ct, auth_cookies, max_vectors, max_iters, ffuf_wordlist)
+
+        # Build report after all targets done
+        if not campaign._stop_event.is_set():
+            _build_and_save_report(campaign)
+            campaign.status = CampaignStatus.DONE
+        else:
+            campaign.status = CampaignStatus.STOPPED
+
+    except Exception as exc:
+        log.exception("[pipeline] campaign %s failed", campaign_id)
+        campaign.status = CampaignStatus.ERROR
+        for ct in campaign.targets:
+            if ct.status not in (TargetStatus.DONE, TargetStatus.STOPPED):
+                ct.status = TargetStatus.ERROR
+                ct.error = str(exc)
+
+    log.info("[pipeline] campaign %s finished: %s, %d findings",
+             campaign_id, campaign.status, len(campaign.all_findings))
+
+
+def _process_target(
+    campaign: VaptCampaign,
+    ct: CampaignTarget,
+    auth_cookies: Dict,
+    max_vectors: int,
+    max_iters: int,
+    ffuf_wordlist: str,
+) -> None:
+    ct.started_at = time.time()
+
+    # ── Recon ─────────────────────────────────────────────────────────────
+    ct.status = TargetStatus.RECON
+    ct.emit(f"starting recon on {ct.target}")
+    try:
+        ct.profile = run_recon(
+            ct.target,
+            on_progress=ct.emit,
+            auth_cookies=auth_cookies,
+            ffuf_wordlist=ffuf_wordlist,
+        )
+    except Exception as exc:
+        ct.emit(f"recon failed: {exc}")
+        ct.error = f"recon error: {exc}"
+        ct.status = TargetStatus.ERROR
+        ct.completed_at = time.time()
+        return
+
+    if campaign._stop_event.is_set():
+        ct.status = TargetStatus.STOPPED
+        ct.completed_at = time.time()
+        return
+
+    # Promote any critical nuclei findings directly as pre-confirmed findings
+    for nf in ct.profile.nuclei_findings:
+        if nf.get("severity", "").lower() in ("critical", "high"):
+            ct.emit(f"nuclei confirmed: [{nf['severity'].upper()}] {nf.get('name','')} "
+                    f"@ {nf.get('matched','')}")
+
+    # ── Planning ──────────────────────────────────────────────────────────
+    ct.status = TargetStatus.PLANNING
+    ct.emit("generating attack plan...")
+    try:
+        ct.plan = plan_attacks(
+            ct.profile,
+            on_progress=ct.emit,
+            max_vectors=max_vectors,
+            auth_cookies=auth_cookies,
+        )
+    except Exception as exc:
+        ct.emit(f"planning failed: {exc}")
+        ct.error = f"planning error: {exc}"
+        ct.status = TargetStatus.ERROR
+        ct.completed_at = time.time()
+        return
+
+    if campaign._stop_event.is_set():
+        ct.status = TargetStatus.STOPPED
+        ct.completed_at = time.time()
+        return
+
+    ct.emit(f"plan: {len(ct.plan.vectors)} vectors — "
+            f"{', '.join(v.technique for v in ct.plan.sorted_vectors())}")
+
+    # ── Attack ────────────────────────────────────────────────────────────
+    ct.status = TargetStatus.ATTACKING
+    for vector in ct.plan.sorted_vectors():
+        if campaign._stop_event.is_set():
+            break
+        _run_vector(ct, vector, auth_cookies, max_iters)
+
+    ct.status = TargetStatus.DONE
+    ct.completed_at = time.time()
+    total = len(ct.all_findings)
+    ct.emit(f"target complete: {total} finding(s), {ct.duration_sec}s elapsed")
+
+
+def _run_vector(
+    ct: CampaignTarget,
+    vector: AttackVector,
+    auth_cookies: Dict,
+    max_iters: int,
+) -> None:
+    from .agent_loop import create_session, get_session
+
+    ct.emit(f"[{vector.technique.upper()}] starting: {vector.title}")
+    t0 = time.time()
+
+    vr = VectorResult(
+        vector_id=vector.id,
+        title=vector.title,
+        technique=vector.technique,
+        target_url=vector.target_url,
+        objective=vector.objective,
+        session_id="",
+        status="running",
+    )
+    ct.vector_results.append(vr)
+
+    try:
+        session_id = create_session(
+            target=vector.target_url,
+            objective=vector.objective,
+            auth_cookies=auth_cookies,
+            max_iterations=min(max_iters, vector.max_iterations),
+        )
+        vr.session_id = session_id
+
+        # Poll for completion, relay agent log lines to ct
+        last_log_len = 0
+        while True:
+            time.sleep(5)
+            sess = get_session(session_id)
+            if sess is None:
+                break
+            # Relay new log lines
+            new_lines = sess.log[last_log_len:]
+            for line in new_lines:
+                ct.emit(f"  [{vector.technique}] {line}")
+            last_log_len = len(sess.log)
+            if sess.status in ("done", "stopped", "error"):
+                break
+
+        # Collect results
+        sess = get_session(session_id)
+        if sess:
+            result_dict = sess.result.to_dict() if sess.result else {}
+            vr.findings = result_dict.get("findings", [])
+            vr.exploited = result_dict.get("exploited", False)
+            vr.iterations = result_dict.get("iterations_used", 0)
+            vr.duration_sec = round(time.time() - t0, 1)
+            vr.status = sess.status
+            if vr.exploited:
+                ct.emit(f"  [{vector.technique}] EXPLOITED: {vector.title}")
+            else:
+                ct.emit(f"  [{vector.technique}] done ({vr.iterations} iters, "
+                        f"{len(vr.findings)} finding(s))")
+        else:
+            vr.status = "error"
+            vr.error = "session lost"
+            ct.emit(f"  [{vector.technique}] session lost")
+
+    except Exception as exc:
+        log.exception("[pipeline] vector %s failed", vector.id)
+        vr.status = "error"
+        vr.error = str(exc)
+        vr.duration_sec = round(time.time() - t0, 1)
+        ct.emit(f"  [{vector.technique}] error: {exc}")
+
+
+def _build_and_save_report(campaign: VaptCampaign) -> None:
+    try:
+        from .report_builder import save_report
+        reports = save_report(campaign, _cfg.BUGHUNTER_REPORTS_DIR)
+        campaign.report_html = reports.get("html", "")
+        campaign.report_json = reports.get("json", "")
+        log.info("[pipeline] report saved: %s", campaign.report_html)
+    except Exception as exc:
+        log.error("[pipeline] report save failed: %s", exc)

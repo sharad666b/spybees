@@ -86,8 +86,11 @@
             <i class="bi bi-plus-circle-fill"></i> New Scan
         </a>
         {% endif %}
-        <a href="/agent" class="{% if request.path.startswith('/agent') %}active{% endif %}">
+        <a href="/agent" class="{% if request.path == '/agent' %}active{% endif %}">
             <i class="bi bi-robot"></i> AI Agent
+        </a>
+        <a href="/campaign" class="{% if request.path.startswith('/campaign') %}active{% endif %}">
+            <i class="bi bi-bullseye"></i> VAPT Campaign
         </a>
         {% if spy_can('reports') %}
         <a href="/reports" class="{% if request.path.startswith('/reports') %}active{% endif %}">

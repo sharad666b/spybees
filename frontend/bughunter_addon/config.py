@@ -70,6 +70,37 @@ def current_llm_timeout() -> int:
         return LLM_TIMEOUT_SECONDS
 
 
+def current_llm_api_key() -> str:
+    """Return API key for providers that need one (Anthropic, OpenAI).
+    Reads bughunter_settings.json 'llm_api_key', then $BUGHUNTER_LLM_API_KEY,
+    then $ANTHROPIC_API_KEY / $OPENAI_API_KEY. Empty string if unset.
+    """
+    val = runtime_setting("llm_api_key", "")
+    if val:
+        return val
+    for env in ("BUGHUNTER_LLM_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
+        v = os.environ.get(env, "").strip()
+        if v:
+            return v
+    return ""
+
+
+def current_llm_provider() -> str:
+    """Return 'anthropic', 'openai', or 'ollama' based on model/url.
+
+    Rule: if model name starts with 'claude' OR URL contains 'anthropic.com' →
+    anthropic. If model starts with 'gpt-' OR URL contains 'openai.com' →
+    openai. Else → ollama (default).
+    """
+    model = current_llm_model().lower()
+    url = current_llm_url().lower()
+    if model.startswith("claude") or "anthropic.com" in url:
+        return "anthropic"
+    if model.startswith("gpt-") or "openai.com" in url:
+        return "openai"
+    return "ollama"
+
+
 # Back-compat aliases — any code that imports LLM_BASE_URL / LLM_MODEL still
 # works, but should ideally call current_llm_url() / current_llm_model().
 LLM_BASE_URL = _DEFAULT_LLM_URL
