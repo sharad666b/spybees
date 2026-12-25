@@ -112,6 +112,19 @@ TOOL_SCHEMAS: Dict[str, Dict] = {
             "timeout": "Timeout seconds (default 15)",
         },
     },
+    "browser": {
+        "description": "Headless Chromium render — use for SPAs, DOM-XSS, "
+                       "JS-rendered content, OAuth/login flows where curl "
+                       "can't see the final DOM",
+        "params": {
+            "url": "Target URL (required)",
+            "cookies": "Cookie dict (optional)",
+            "headers": "Headers as JSON object",
+            "script": "JS to run via page.evaluate() after load",
+            "wait_ms": "Extra wait after load (default 2000)",
+            "screenshot": "Include PNG screenshot b64 (bool)",
+        },
+    },
 }
 
 
@@ -178,6 +191,38 @@ def call_tool(
             "error": f"Unknown tool '{tool_name}'. Available: {', '.join(TOOL_SCHEMAS)}",
             "stdout": "", "stderr": "", "exit_code": -1, "parsed": {},
         }
+
+    # Browser runs in-process via Playwright (not shell, not tools container)
+    if tool_name == "browser":
+        try:
+            from .browser_tool import fetch_rendered
+            r = fetch_rendered(
+                url=params.get("url", ""),
+                cookies=params.get("cookies") or None,
+                headers=params.get("headers") or None,
+                script=params.get("script") or None,
+                wait_ms=int(params.get("wait_ms", 2000)),
+                screenshot=bool(params.get("screenshot", False)),
+            )
+            return {
+                "tool": tool_name,
+                "command": ["playwright", "chromium", r.get("final_url", "")],
+                "stdout": r.get("html", "")[:8192],
+                "stderr": "\n".join(r.get("console", []))[:2048],
+                "exit_code": 0 if r.get("status") else 1,
+                "parsed": {
+                    "status": r.get("status"),
+                    "final_url": r.get("final_url"),
+                    "duration_ms": r.get("duration_ms"),
+                    "screenshot_b64": r.get("screenshot_b64", ""),
+                },
+                "error": r.get("error", ""),
+            }
+        except Exception as exc:
+            return {
+                "tool": tool_name, "error": f"browser error: {exc}",
+                "stdout": "", "stderr": "", "exit_code": -1, "parsed": {},
+            }
 
     builder = _TOOL_BUILDERS.get(tool_name)
     if builder is None:
