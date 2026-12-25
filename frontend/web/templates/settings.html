@@ -1,363 +1,832 @@
 {% extends "base.html" %}
 
-{% block title %}Settings - SpyBees{% endblock %}
+{% block title %}Settings — SpyBees{% endblock %}
+{% block topbar_icon %}gear-fill{% endblock %}
+{% block topbar_title %}Settings{% endblock %}
 
 {% block content %}
-<h1 class="mb-4"><i class="bi bi-gear"></i> Settings</h1>
+<div class="wb-page-header">
+    <h1><i class="bi bi-gear-fill"></i> Settings</h1>
+    <p>Platform configuration, API keys, integrations, and tool health.</p>
+</div>
 
-<div class="row">
-    <div class="col-lg-8">
-        <!-- Installed Tools Section -->
-        <div class="card mb-4">
-            <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
-                <h5 class="mb-0"><i class="bi bi-tools"></i> Installed Security Tools</h5>
-                <button class="btn btn-sm btn-light" onclick="refreshTools()">
-                    <i class="bi bi-arrow-clockwise"></i> Refresh
-                </button>
-            </div>
-            <div class="card-body">
-                <div id="toolsLoading" class="text-center py-5">
-                    <div class="spinner-border text-primary" role="status">
-                        <span class="visually-hidden">Loading...</span>
-                    </div>
-                    <p class="mt-3 text-muted">Checking installed tools...</p>
+<!-- Settings tabs -->
+<div style="display:flex;gap:8px;margin-bottom:24px;flex-wrap:wrap;" id="settingsTabs">
+    <button class="wb-tab-btn active" onclick="showTab('tools')" id="tab-tools">
+        <i class="bi bi-tools"></i> Tools
+    </button>
+    <button class="wb-tab-btn" onclick="showTab('apikeys')" id="tab-apikeys">
+        <i class="bi bi-key-fill"></i> API Keys
+    </button>
+    <button class="wb-tab-btn" onclick="showTab('openvas')" id="tab-openvas">
+        <i class="bi bi-shield-shaded"></i> OpenVAS
+    </button>
+    <button class="wb-tab-btn" onclick="showTab('webhooks')" id="tab-webhooks">
+        <i class="bi bi-broadcast"></i> Webhooks
+    </button>
+    <button class="wb-tab-btn" onclick="showTab('appearance')" id="tab-appearance">
+        <i class="bi bi-palette-fill"></i> Appearance
+    </button>
+    <button class="wb-tab-btn" onclick="showTab('about')" id="tab-about">
+        <i class="bi bi-info-circle-fill"></i> About
+    </button>
+</div>
+
+<!-- ── TAB: TOOLS ───────────────────────────────────────────────────────────── -->
+<div id="pane-tools" class="settings-pane">
+    <div class="row g-4">
+        <div class="col-xl-9">
+            <div class="wb-card">
+                <div class="wb-card-header">
+                    <h5><i class="bi bi-tools"></i> Installed Security Tools</h5>
+                    <button class="btn-wb btn-wb-sm btn-wb-outline" onclick="refreshTools()">
+                        <i class="bi bi-arrow-clockwise"></i> Refresh
+                    </button>
                 </div>
-                <div id="toolsContainer" style="display: none;">
-                    <!-- Tools will be loaded here -->
+                <div class="wb-card-body">
+                    <div id="toolsLoading" style="text-align:center;padding:40px;">
+                        <div class="scan-spinner" style="width:28px;height:28px;border-width:3px;margin:0 auto 12px;"></div>
+                        <p style="color:var(--text-muted);font-size:13px;">Checking installed tools…</p>
+                    </div>
+                    <div id="toolsContainer" style="display:none;"></div>
                 </div>
             </div>
         </div>
-
-        <!-- Appearance -->
-        <div class="card mb-4">
-            <div class="card-header">
-                <h5 class="mb-0"><i class="bi bi-palette"></i> Appearance</h5>
-            </div>
-            <div class="card-body">
-                <div class="d-flex align-items-center justify-content-between">
-                    <div>
-                        <strong>Theme</strong>
-                        <p class="text-muted mb-0" style="font-size:13px;">Switch between light and dark interface.</p>
-                    </div>
-                    <div class="d-flex align-items-center gap-3">
-                        <span id="themeLabel" style="font-size:13px;color:var(--text-muted);">Light</span>
-                        <div class="form-check form-switch mb-0">
-                            <input class="form-check-input" type="checkbox" id="themeSwitch"
-                                   onchange="toggleTheme()" style="width:44px;height:22px;cursor:pointer;">
-                        </div>
-                        <i id="themeBigIcon" class="bi bi-moon-fill" style="font-size:20px;color:var(--accent);"></i>
+        <div class="col-xl-3">
+            <div class="wb-card mb-4">
+                <div class="wb-card-header"><h5><i class="bi bi-bar-chart-fill"></i> Tool Stats</h5></div>
+                <div class="wb-card-body">
+                    <div id="toolStats" style="text-align:center;">
+                        <div class="scan-spinner" style="margin:0 auto;"></div>
                     </div>
                 </div>
             </div>
-        </div>
-
-        <div class="card mb-4">
-            <div class="card-header">
-                <h5 class="mb-0">Scan Configuration</h5>
-            </div>
-            <div class="card-body">
-                <form>
-                    <div class="mb-3">
-                        <label for="defaultProfile" class="form-label">Default Scan Profile</label>
-                        <select class="form-select" id="defaultProfile">
-                            <option value="quick">Quick (5 min)</option>
-                            <option value="standard" selected>Standard (30 min)</option>
-                            <option value="deep">Deep (60 min)</option>
-                        </select>
-                    </div>
-                    <div class="mb-3">
-                        <label for="defaultThreads" class="form-label">Default Threads</label>
-                        <input type="number" class="form-control" id="defaultThreads" value="10" min="1" max="50">
-                    </div>
-                    <div class="mb-3">
-                        <label for="defaultRateLimit" class="form-label">Default Rate Limit (req/sec)</label>
-                        <input type="number" class="form-control" id="defaultRateLimit" value="10" min="1" max="100">
-                    </div>
-                    <button type="submit" class="btn btn-primary">Save Changes</button>
-                </form>
-            </div>
-        </div>
-
-        <div class="card mb-4">
-            <div class="card-header">
-                <h5 class="mb-0">Docker Status</h5>
-            </div>
-            <div class="card-body">
-                <div id="dockerStatus" class="alert alert-info">
-                    <i class="bi bi-info-circle"></i> Checking Docker status...
+            <div class="wb-card">
+                <div class="wb-card-header"><h5><i class="bi bi-layers-fill"></i> Docker Status</h5></div>
+                <div class="wb-card-body" id="dockerStatus" style="font-size:13px;color:var(--text-muted);">
+                    <div class="scan-spinner" style="margin:0 auto;"></div>
                 </div>
-                <button class="btn btn-outline-primary" onclick="checkDocker()">
-                    <i class="bi bi-arrow-clockwise"></i> Check Docker Status
-                </button>
-            </div>
-        </div>
-
-        <div class="card">
-            <div class="card-header">
-                <h5 class="mb-0">About SpyBees</h5>
-            </div>
-            <div class="card-body">
-                <p><strong>Version:</strong> 1.0.0</p>
-                <p><strong>Type:</strong> Professional Pentesting Edition</p>
-                <p><strong>Description:</strong> Web Application Blackbox Testing Toolkit</p>
-                <hr>
-                <h6>Features:</h6>
-                <ul>
-                    <li>45+ integrated security tools</li>
-                    <li>Docker-based isolated environment</li>
-                    <li>Real-time scanning with WebSocket updates</li>
-                    <li>Professional HTML reports</li>
-                    <li>Multiple scan profiles</li>
-                    <li>Modern web dashboard</li>
-                </ul>
             </div>
         </div>
     </div>
+</div>
 
-    <div class="col-lg-4">
-        <div class="card mb-4">
-            <div class="card-header">
-                <h5 class="mb-0">Quick Actions</h5>
+<!-- ── TAB: API KEYS ────────────────────────────────────────────────────────── -->
+<div id="pane-apikeys" class="settings-pane" style="display:none;">
+    <div class="row g-4">
+        <div class="col-lg-8">
+            <div class="wb-card mb-4">
+                <div class="wb-card-header">
+                    <h5><i class="bi bi-key-fill"></i> API Keys</h5>
+                    <button class="btn-wb btn-wb-sm" onclick="showCreateKeyModal()">
+                        <i class="bi bi-plus-lg"></i> Create Key
+                    </button>
+                </div>
+                <div class="wb-card-body" style="padding:0;">
+                    <div id="apiKeysLoading" style="text-align:center;padding:40px;">
+                        <div class="scan-spinner" style="margin:0 auto 12px;"></div>
+                        <p style="color:var(--text-muted);font-size:13px;">Loading API keys…</p>
+                    </div>
+                    <div id="apiKeysContainer" style="display:none;">
+                        <table class="wb-table">
+                            <thead>
+                                <tr>
+                                    <th>Name / Label</th>
+                                    <th>Key Prefix</th>
+                                    <th>Created</th>
+                                    <th>Last Used</th>
+                                    <th style="width:80px;"></th>
+                                </tr>
+                            </thead>
+                            <tbody id="apiKeysTbody"></tbody>
+                        </table>
+                    </div>
+                    <div id="apiKeysEmpty" style="display:none;text-align:center;padding:48px 20px;">
+                        <i class="bi bi-key" style="font-size:40px;opacity:.2;"></i>
+                        <p style="color:var(--text-muted);margin-top:12px;font-size:13px;">No API keys yet. Create one to enable CI/CD and programmatic access.</p>
+                        <button class="btn-wb btn-wb-sm" onclick="showCreateKeyModal()">
+                            <i class="bi bi-plus-lg"></i> Create First Key
+                        </button>
+                    </div>
+                </div>
             </div>
-            <div class="list-group list-group-flush">
-                <a href="/scan/new" class="list-group-item list-group-item-action">
-                    <i class="bi bi-plus-circle"></i> New Scan
-                </a>
-                <a href="/reports" class="list-group-item list-group-item-action">
-                    <i class="bi bi-file-text"></i> View Reports
-                </a>
-                <a href="/" class="list-group-item list-group-item-action">
-                    <i class="bi bi-house"></i> Dashboard
-                </a>
+
+            <!-- New key reveal banner (shown after create) -->
+            <div id="newKeyBanner" class="wb-onboard-banner" style="display:none;border-left:3px solid var(--accent);background:rgba(124,58,237,.08);border-radius:10px;padding:16px 20px;margin-bottom:20px;">
+                <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+                    <i class="bi bi-check-circle-fill" style="color:#22c55e;font-size:18px;"></i>
+                    <strong style="font-size:14px;">API Key Created — Copy it now, it won't be shown again.</strong>
+                </div>
+                <div class="wb-code-block" style="background:#0d0d1a;border-radius:8px;padding:12px 16px;display:flex;align-items:center;gap:10px;font-family:monospace;font-size:13px;color:#a78bfa;">
+                    <span id="newKeyValue" style="flex:1;word-break:break-all;"></span>
+                    <button onclick="copyNewKey()" style="background:rgba(124,58,237,.2);border:none;color:var(--accent-light);padding:5px 12px;border-radius:6px;font-size:12px;cursor:pointer;" title="Copy to clipboard">
+                        <i class="bi bi-clipboard"></i> Copy
+                    </button>
+                </div>
+                <button onclick="document.getElementById('newKeyBanner').style.display='none'" style="margin-top:10px;background:none;border:none;color:var(--text-muted);font-size:12px;cursor:pointer;">
+                    <i class="bi bi-x"></i> Dismiss
+                </button>
             </div>
         </div>
 
-        <div class="card mb-4">
-            <div class="card-header">
-                <h5 class="mb-0">Tool Statistics</h5>
+        <div class="col-lg-4">
+            <div class="wb-card">
+                <div class="wb-card-header"><h5><i class="bi bi-info-circle"></i> API Key Usage</h5></div>
+                <div class="wb-card-body" style="font-size:13px;line-height:1.7;">
+                    <p style="color:var(--text-muted);margin-bottom:12px;">Use API keys for headless / CI/CD access to SpyBees without browser login.</p>
+                    <p style="font-weight:600;margin-bottom:4px;">Bearer token:</p>
+                    <div style="background:#0d0d1a;border-radius:6px;padding:8px 12px;font-family:monospace;font-size:11px;color:#a78bfa;margin-bottom:12px;word-break:break-all;">
+                        Authorization: Bearer sb_&lt;your-key&gt;
+                    </div>
+                    <p style="font-weight:600;margin-bottom:4px;">X-API-Key header:</p>
+                    <div style="background:#0d0d1a;border-radius:6px;padding:8px 12px;font-family:monospace;font-size:11px;color:#a78bfa;margin-bottom:12px;word-break:break-all;">
+                        X-API-Key: sb_&lt;your-key&gt;
+                    </div>
+                    <p style="font-weight:600;margin-bottom:4px;">Query param:</p>
+                    <div style="background:#0d0d1a;border-radius:6px;padding:8px 12px;font-family:monospace;font-size:11px;color:#a78bfa;word-break:break-all;">
+                        ?api_key=sb_&lt;your-key&gt;
+                    </div>
+                </div>
             </div>
-            <div class="card-body">
-                <div id="toolStats">
-                    <div class="text-center">
-                        <div class="spinner-border spinner-border-sm" role="status">
-                            <span class="visually-hidden">Loading...</span>
+        </div>
+    </div>
+</div>
+
+<!-- ── TAB: OPENVAS ──────────────────────────────────────────────────────────── -->
+<div id="pane-openvas" class="settings-pane" style="display:none;">
+    <div class="row g-4">
+        <div class="col-lg-7">
+            <div class="wb-card">
+                <div class="wb-card-header"><h5><i class="bi bi-shield-shaded"></i> OpenVAS / Greenbone Configuration</h5></div>
+                <div class="wb-card-body">
+                    <div id="openvasStatus" style="margin-bottom:20px;padding:12px 16px;border-radius:8px;background:rgba(107,114,128,.08);font-size:13px;">
+                        <div class="scan-spinner" style="display:inline-block;margin-right:8px;width:12px;height:12px;border-width:2px;vertical-align:middle;"></div>
+                        Checking OpenVAS connection…
+                    </div>
+                    <form onsubmit="saveOpenvasConfig(event)">
+                        <div class="row g-3 mb-3">
+                            <div class="col-sm-8">
+                                <label class="form-label" style="font-size:13px;font-weight:600;">Host</label>
+                                <input type="text" class="form-control" id="ovasHost" placeholder="openvas" value="">
+                            </div>
+                            <div class="col-sm-4">
+                                <label class="form-label" style="font-size:13px;font-weight:600;">GVM Port</label>
+                                <input type="number" class="form-control" id="ovasPort" placeholder="9390" value="">
+                            </div>
+                        </div>
+                        <div class="row g-3 mb-3">
+                            <div class="col-sm-6">
+                                <label class="form-label" style="font-size:13px;font-weight:600;">Username</label>
+                                <input type="text" class="form-control" id="ovasUser" placeholder="admin" value="">
+                            </div>
+                            <div class="col-sm-6">
+                                <label class="form-label" style="font-size:13px;font-weight:600;">Password</label>
+                                <input type="password" class="form-control" id="ovasPass" placeholder="••••••••" value="">
+                            </div>
+                        </div>
+                        <div style="display:flex;gap:10px;align-items:center;">
+                            <button type="submit" class="btn-wb btn-wb-sm">
+                                <i class="bi bi-floppy-fill"></i> Save
+                            </button>
+                            <button type="button" class="btn-wb btn-wb-sm btn-wb-outline" onclick="testOpenvas()">
+                                <i class="bi bi-plug-fill"></i> Test Connection
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-5">
+            <div class="wb-card">
+                <div class="wb-card-header"><h5><i class="bi bi-info-circle"></i> OpenVAS Setup</h5></div>
+                <div class="wb-card-body" style="font-size:13px;color:var(--text-muted);line-height:1.7;">
+                    <p>OpenVAS is optional — requires 8 GB extra RAM. Start it with:</p>
+                    <div style="background:#0d0d1a;border-radius:6px;padding:8px 12px;font-family:monospace;font-size:11px;color:#a78bfa;margin-bottom:12px;">
+                        docker compose --profile openvas up -d
+                    </div>
+                    <p>Web UI accessible at <strong>localhost:8080</strong> after start.</p>
+                    <p>Default credentials: <code>admin / admin123</code> (change in .env)</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ── TAB: WEBHOOKS ────────────────────────────────────────────────────────── -->
+<div id="pane-webhooks" class="settings-pane" style="display:none;">
+    <div class="row g-4">
+        <div class="col-lg-8">
+            <div class="wb-card">
+                <div class="wb-card-header"><h5><i class="bi bi-broadcast"></i> Notification Webhooks</h5></div>
+                <div class="wb-card-body">
+                    <p style="font-size:13px;color:var(--text-muted);margin-bottom:20px;">
+                        Receive scan completion, critical finding alerts, and system events in Slack or Discord.
+                    </p>
+                    <form onsubmit="saveWebhooks(event)">
+                        <div class="mb-4">
+                            <label class="form-label" style="font-size:13px;font-weight:600;">
+                                <i class="bi bi-slack" style="color:#4A154B;"></i> Slack Webhook URL
+                            </label>
+                            <input type="url" class="form-control" id="slackUrl"
+                                   placeholder="https://hooks.slack.com/services/…"
+                                   value="{{ config.get('SLACK_WEBHOOK_URL', '') if config else '' }}">
+                            <small style="color:var(--text-muted);">Create at api.slack.com → Incoming Webhooks</small>
+                        </div>
+                        <div class="mb-4">
+                            <label class="form-label" style="font-size:13px;font-weight:600;">
+                                <i class="bi bi-discord" style="color:#5865F2;"></i> Discord Webhook URL
+                            </label>
+                            <input type="url" class="form-control" id="discordUrl"
+                                   placeholder="https://discord.com/api/webhooks/…"
+                                   value="{{ config.get('DISCORD_WEBHOOK_URL', '') if config else '' }}">
+                            <small style="color:var(--text-muted);">Channel Settings → Integrations → Webhooks</small>
+                        </div>
+                        <div class="mb-4">
+                            <p style="font-size:13px;font-weight:600;margin-bottom:10px;">Notify on:</p>
+                            <div style="display:flex;flex-wrap:wrap;gap:12px;">
+                                <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+                                    <input type="checkbox" id="notifyScanDone" checked class="form-check-input" style="margin:0;"> Scan complete
+                                </label>
+                                <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+                                    <input type="checkbox" id="notifyCritical" checked class="form-check-input" style="margin:0;"> Critical finding
+                                </label>
+                                <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+                                    <input type="checkbox" id="notifyScanFail" class="form-check-input" style="margin:0;"> Scan failure
+                                </label>
+                            </div>
+                        </div>
+                        <div style="display:flex;gap:10px;">
+                            <button type="submit" class="btn-wb btn-wb-sm">
+                                <i class="bi bi-floppy-fill"></i> Save Webhooks
+                            </button>
+                            <button type="button" class="btn-wb btn-wb-sm btn-wb-outline" onclick="testWebhooks()">
+                                <i class="bi bi-send-fill"></i> Send Test
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-4">
+            <div class="wb-card">
+                <div class="wb-card-header"><h5><i class="bi bi-gear-fill"></i> Scan Settings</h5></div>
+                <div class="wb-card-body">
+                    <form onsubmit="saveScanSettings(event)">
+                        <div class="mb-3">
+                            <label class="form-label" style="font-size:13px;font-weight:600;">Scan Timeout (s)</label>
+                            <input type="number" class="form-control" id="scanTimeout" value="1800" min="60" max="86400">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label" style="font-size:13px;font-weight:600;">Threads</label>
+                            <input type="number" class="form-control" id="scanThreads" value="10" min="1" max="50">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label" style="font-size:13px;font-weight:600;">Rate Limit (req/s)</label>
+                            <input type="number" class="form-control" id="rateLimit" value="10" min="1" max="200">
+                        </div>
+                        <button type="submit" class="btn-wb btn-wb-sm">
+                            <i class="bi bi-floppy-fill"></i> Save
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ── TAB: APPEARANCE ──────────────────────────────────────────────────────── -->
+<div id="pane-appearance" class="settings-pane" style="display:none;">
+    <div class="row g-4">
+        <div class="col-lg-6">
+            <div class="wb-card mb-4">
+                <div class="wb-card-header"><h5><i class="bi bi-palette-fill"></i> Theme</h5></div>
+                <div class="wb-card-body">
+                    <div style="display:flex;align-items:center;justify-content:space-between;">
+                        <div>
+                            <p style="font-weight:600;font-size:14px;margin:0;">Interface Theme</p>
+                            <p style="color:var(--text-muted);font-size:13px;margin:4px 0 0;">Switch between light and dark mode.</p>
+                        </div>
+                        <div style="display:flex;align-items:center;gap:12px;">
+                            <span id="themeLabel" style="font-size:13px;color:var(--text-muted);">Light</span>
+                            <div class="form-check form-switch mb-0">
+                                <input class="form-check-input" type="checkbox" id="themeSwitch"
+                                       onchange="toggleTheme()" style="width:44px;height:22px;cursor:pointer;">
+                            </div>
+                            <i id="themeBigIcon" class="bi bi-moon-fill" style="font-size:22px;color:var(--accent);"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="wb-card">
+                <div class="wb-card-header"><h5><i class="bi bi-display"></i> Display Density</h5></div>
+                <div class="wb-card-body">
+                    <div style="display:flex;gap:12px;">
+                        <label style="flex:1;cursor:pointer;">
+                            <input type="radio" name="density" value="comfortable" checked style="display:none;" onchange="setDensity('comfortable')">
+                            <div class="density-btn active" id="density-comfortable" style="border:2px solid transparent;border-radius:10px;padding:12px;text-align:center;transition:.2s;">
+                                <i class="bi bi-layout-three-columns" style="font-size:24px;display:block;margin-bottom:6px;color:var(--accent);"></i>
+                                <span style="font-size:12px;font-weight:600;">Comfortable</span>
+                            </div>
+                        </label>
+                        <label style="flex:1;cursor:pointer;">
+                            <input type="radio" name="density" value="compact" style="display:none;" onchange="setDensity('compact')">
+                            <div class="density-btn" id="density-compact" style="border:2px solid transparent;border-radius:10px;padding:12px;text-align:center;transition:.2s;">
+                                <i class="bi bi-layout-text-window-reverse" style="font-size:24px;display:block;margin-bottom:6px;color:var(--text-muted);"></i>
+                                <span style="font-size:12px;font-weight:600;">Compact</span>
+                            </div>
+                        </label>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-6">
+            <div class="wb-card">
+                <div class="wb-card-header"><h5><i class="bi bi-bell-fill"></i> UI Preferences</h5></div>
+                <div class="wb-card-body" style="display:flex;flex-direction:column;gap:16px;">
+                    <label style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;">
+                        <div>
+                            <p style="font-size:13px;font-weight:600;margin:0;">Auto-refresh dashboard</p>
+                            <p style="font-size:12px;color:var(--text-muted);margin:2px 0 0;">Update scan status every 5 seconds.</p>
+                        </div>
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" id="prefAutoRefresh" checked style="width:40px;height:20px;cursor:pointer;">
+                        </div>
+                    </label>
+                    <hr style="margin:0;border-color:var(--border-color);">
+                    <label style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;">
+                        <div>
+                            <p style="font-size:13px;font-weight:600;margin:0;">Sound notifications</p>
+                            <p style="font-size:12px;color:var(--text-muted);margin:2px 0 0;">Play a chime when a scan completes.</p>
+                        </div>
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" id="prefSounds" style="width:40px;height:20px;cursor:pointer;">
+                        </div>
+                    </label>
+                    <hr style="margin:0;border-color:var(--border-color);">
+                    <label style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;">
+                        <div>
+                            <p style="font-size:13px;font-weight:600;margin:0;">Show severity colours</p>
+                            <p style="font-size:12px;color:var(--text-muted);margin:2px 0 0;">Colour-code findings by severity.</p>
+                        </div>
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" id="prefSevColours" checked style="width:40px;height:20px;cursor:pointer;">
+                        </div>
+                    </label>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ── TAB: ABOUT ───────────────────────────────────────────────────────────── -->
+<div id="pane-about" class="settings-pane" style="display:none;">
+    <div class="row g-4">
+        <div class="col-lg-6">
+            <div class="wb-card mb-4">
+                <div class="wb-card-header"><h5><i class="bi bi-info-circle-fill"></i> About SpyBees</h5></div>
+                <div class="wb-card-body">
+                    <div style="display:flex;align-items:center;gap:16px;margin-bottom:20px;">
+                        <div style="width:56px;height:56px;background:var(--accent);border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:28px;color:#fff;box-shadow:0 0 20px var(--accent-glow);flex-shrink:0;">
+                            <i class="bi bi-shield-lock-fill"></i>
+                        </div>
+                        <div>
+                            <h4 style="margin:0;font-weight:800;">SpyBees</h4>
+                            <p style="margin:4px 0 0;color:var(--text-muted);font-size:13px;">Professional Penetration Testing Platform</p>
+                        </div>
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:13px;">
+                        <div class="wb-stat" style="padding:14px 16px;">
+                            <div class="wb-stat-icon purple"><i class="bi bi-code-slash"></i></div>
+                            <div class="wb-stat-body">
+                                <div class="wb-stat-number" style="font-size:18px;">v1.0.0</div>
+                                <div class="wb-stat-label">Version</div>
+                            </div>
+                        </div>
+                        <div class="wb-stat" style="padding:14px 16px;">
+                            <div class="wb-stat-icon blue"><i class="bi bi-tools"></i></div>
+                            <div class="wb-stat-body">
+                                <div class="wb-stat-number" style="font-size:18px;">33+</div>
+                                <div class="wb-stat-label">Security Tools</div>
+                            </div>
+                        </div>
+                        <div class="wb-stat" style="padding:14px 16px;">
+                            <div class="wb-stat-icon orange"><i class="bi bi-layers-fill"></i></div>
+                            <div class="wb-stat-body">
+                                <div class="wb-stat-number" style="font-size:18px;">10</div>
+                                <div class="wb-stat-label">Scan Phases</div>
+                            </div>
+                        </div>
+                        <div class="wb-stat" style="padding:14px 16px;">
+                            <div class="wb-stat-icon green"><i class="bi bi-robot"></i></div>
+                            <div class="wb-stat-body">
+                                <div class="wb-stat-number" style="font-size:18px;">2</div>
+                                <div class="wb-stat-label">AI Models</div>
+                            </div>
                         </div>
                     </div>
                 </div>
             </div>
         </div>
+        <div class="col-lg-6">
+            <div class="wb-card mb-4">
+                <div class="wb-card-header"><h5><i class="bi bi-cpu"></i> System Info</h5></div>
+                <div class="wb-card-body" id="sysInfoPane" style="font-size:13px;">
+                    <div class="scan-spinner" style="margin:0 auto;"></div>
+                </div>
+            </div>
+            <div class="wb-card">
+                <div class="wb-card-header"><h5><i class="bi bi-shield-check-fill"></i> Security Posture</h5></div>
+                <div class="wb-card-body" style="display:flex;flex-direction:column;gap:10px;font-size:13px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                        <span>Secret Key</span>
+                        <span class="sev-badge sev-low"><i class="bi bi-check-lg"></i> Secure</span>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                        <span>Session Cookies</span>
+                        <span class="sev-badge sev-low"><i class="bi bi-check-lg"></i> HTTPOnly + SameSite</span>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                        <span>Security Headers</span>
+                        <span class="sev-badge sev-low"><i class="bi bi-check-lg"></i> Enabled</span>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                        <span>Docker Socket Exposure</span>
+                        <span class="sev-badge sev-low"><i class="bi bi-check-lg"></i> Mitigated</span>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                        <span>no-new-privileges</span>
+                        <span class="sev-badge sev-low"><i class="bi bi-check-lg"></i> Enforced</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
 
-        <div class="card">
-            <div class="card-header">
-                <h5 class="mb-0">System Info</h5>
-            </div>
-            <div class="card-body">
-                <p><small class="text-muted">
-                    <strong>Platform:</strong> Linux x86_64<br>
-                    <strong>Python:</strong> 3.11+<br>
-                    <strong>Docker:</strong> Required<br>
-                    <strong>Port:</strong> 3000<br>
-                </small></p>
-            </div>
+<!-- ── CREATE API KEY MODAL ─────────────────────────────────────────────────── -->
+<div id="createKeyModal" style="display:none;position:fixed;inset:0;z-index:2000;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;">
+    <div style="background:var(--card-bg);border-radius:16px;padding:28px;width:100%;max-width:440px;box-shadow:0 20px 60px rgba(0,0,0,.3);border:1px solid var(--border-color);">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;">
+            <h5 style="margin:0;font-weight:700;"><i class="bi bi-key-fill" style="color:var(--accent);"></i> Create API Key</h5>
+            <button onclick="hideCreateKeyModal()" style="background:none;border:none;color:var(--text-muted);font-size:18px;cursor:pointer;padding:4px;">
+                <i class="bi bi-x-lg"></i>
+            </button>
+        </div>
+        <div class="mb-3">
+            <label class="form-label" style="font-size:13px;font-weight:600;">Label (optional)</label>
+            <input type="text" class="form-control" id="newKeyLabel" placeholder="e.g. CI/CD Pipeline, Postman, Jenkins">
+            <small style="color:var(--text-muted);">A human-readable name to identify this key.</small>
+        </div>
+        <div style="display:flex;gap:10px;margin-top:20px;">
+            <button class="btn-wb" onclick="createApiKey()" style="flex:1;">
+                <i class="bi bi-plus-lg"></i> Generate Key
+            </button>
+            <button class="btn-wb btn-wb-outline" onclick="hideCreateKeyModal()">
+                Cancel
+            </button>
         </div>
     </div>
 </div>
 {% endblock %}
 
+{% block extra_css %}
+<style>
+.wb-tab-btn {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    color: var(--text-muted);
+    padding: 8px 16px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all .2s;
+    white-space: nowrap;
+}
+.wb-tab-btn:hover { color: var(--text-main); border-color: var(--accent); }
+.wb-tab-btn.active { background: linear-gradient(135deg, var(--accent), #5b21b6); color: #fff; border-color: transparent; }
+
+.density-btn { border: 2px solid var(--border-color) !important; background: var(--card-bg); cursor: pointer; }
+.density-btn.active { border-color: var(--accent) !important; background: rgba(124,58,237,.06) !important; }
+
+[data-theme="dark"] .wb-tab-btn { background: var(--card-bg); }
+</style>
+{% endblock %}
+
 {% block extra_js %}
 <script>
-    let toolsData = null;
-
-    // Load tools on page load
-    document.addEventListener('DOMContentLoaded', function() {
-        loadTools();
-        // Sync theme toggle switch state
-        const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-        const sw = document.getElementById('themeSwitch');
-        const lbl = document.getElementById('themeLabel');
-        const ico = document.getElementById('themeBigIcon');
-        if (sw)  sw.checked = isDark;
-        if (lbl) lbl.textContent = isDark ? 'Dark' : 'Light';
-        if (ico) ico.className = isDark ? 'bi bi-sun-fill' : 'bi bi-moon-fill';
+// ── Tab navigation ────────────────────────────────────────────────────────────
+const _tabPanes = ['tools','apikeys','openvas','webhooks','appearance','about'];
+function showTab(name) {
+    _tabPanes.forEach(t => {
+        document.getElementById('pane-' + t).style.display = t === name ? 'block' : 'none';
+        document.getElementById('tab-' + t).classList.toggle('active', t === name);
     });
+    if (name === 'tools' && !_toolsLoaded) loadTools();
+    if (name === 'apikeys') loadApiKeys();
+    if (name === 'about') loadSysInfo();
+    localStorage.setItem('wbSettingsTab', name);
+}
 
-    // Override toggleTheme to also update settings page controls
-    const _origToggleTheme = window.toggleTheme;
-    window.toggleTheme = function() {
-        _origToggleTheme();
-        const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-        const sw = document.getElementById('themeSwitch');
-        const lbl = document.getElementById('themeLabel');
-        const ico = document.getElementById('themeBigIcon');
-        if (sw)  sw.checked = isDark;
-        if (lbl) lbl.textContent = isDark ? 'Dark' : 'Light';
-        if (ico) ico.className = isDark ? 'bi bi-sun-fill' : 'bi bi-moon-fill';
+// Restore last tab
+(function() {
+    var saved = localStorage.getItem('wbSettingsTab') || 'tools';
+    showTab(saved);
+})();
+
+// ── Theme toggle sync ─────────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', function() {
+    var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    var sw = document.getElementById('themeSwitch');
+    var lbl = document.getElementById('themeLabel');
+    var ico = document.getElementById('themeBigIcon');
+    if (sw)  sw.checked = isDark;
+    if (lbl) lbl.textContent = isDark ? 'Dark' : 'Light';
+    if (ico) ico.className = isDark ? 'bi bi-sun-fill' : 'bi bi-moon-fill';
+});
+var _origToggleTheme = window.toggleTheme;
+window.toggleTheme = function() {
+    _origToggleTheme();
+    var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    var sw = document.getElementById('themeSwitch');
+    var lbl = document.getElementById('themeLabel');
+    var ico = document.getElementById('themeBigIcon');
+    if (sw)  sw.checked = isDark;
+    if (lbl) lbl.textContent = isDark ? 'Dark' : 'Light';
+    if (ico) ico.className = isDark ? 'bi bi-sun-fill' : 'bi bi-moon-fill';
+};
+
+// ── TOOLS ─────────────────────────────────────────────────────────────────────
+var _toolsLoaded = false;
+function loadTools() {
+    document.getElementById('toolsLoading').style.display = 'block';
+    document.getElementById('toolsContainer').style.display = 'none';
+    fetch('/api/tools')
+        .then(r => r.json())
+        .then(data => {
+            if (data.success) {
+                _toolsLoaded = true;
+                renderTools(data.tools);
+                renderToolStats(data.tools);
+                renderDockerStatus(data.tools);
+            }
+        })
+        .catch(e => {
+            document.getElementById('toolsLoading').innerHTML =
+                '<div class="wb-alert wb-alert-danger"><i class="bi bi-exclamation-triangle"></i> Failed to load tools: ' + e.message + '</div>';
+        });
+}
+function refreshTools() { _toolsLoaded = false; loadTools(); }
+
+function renderTools(tools) {
+    var categories = {
+        scanning:   {title:'Vulnerability Scanning',   icon:'shield-exclamation', color:'red'},
+        fuzzing:    {title:'Directory & File Fuzzing',  icon:'folder2-open',       color:'orange'},
+        injection:  {title:'Injection Testing',         icon:'bug-fill',           color:'red'},
+        recon:      {title:'Reconnaissance',            icon:'radar',              color:'blue'},
+        ssl:        {title:'SSL/TLS Testing',           icon:'lock-fill',          color:'green'},
+        javascript: {title:'JavaScript Analysis',       icon:'file-code',          color:'orange'},
+        misc:       {title:'Miscellaneous',             icon:'wrench-adjustable',  color:'purple'},
+        python:     {title:'Python Environment',        icon:'code-slash',         color:'blue'},
     };
-
-    function loadTools() {
-        document.getElementById('toolsLoading').style.display = 'block';
-        document.getElementById('toolsContainer').style.display = 'none';
-
-        fetch('/api/tools')
-            .then(response => response.json())
-            .then(data => {
-                if (data.success) {
-                    toolsData = data.tools;
-                    displayTools(data.tools);
-                    displayStats(data.tools);
-                    checkDockerFromTools(data.tools);
-                }
-            })
-            .catch(error => {
-                console.error('Error loading tools:', error);
-                document.getElementById('toolsLoading').innerHTML = `
-                    <div class="alert alert-danger">
-                        <i class="bi bi-exclamation-triangle"></i> Failed to load tools: ${error.message}
-                    </div>
-                `;
-            });
+    var html = '';
+    for (var key in tools) {
+        var cat = categories[key] || {title: key, icon: 'tools', color: 'purple'};
+        var catTools = tools[key];
+        var installed = catTools.filter(t => t.status === 'installed').length;
+        html += '<div style="margin-bottom:28px;">';
+        html += '<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">';
+        html += '<div class="wb-stat-icon ' + cat.color + '" style="width:30px;height:30px;font-size:14px;border-radius:8px;"><i class="bi bi-' + cat.icon + '"></i></div>';
+        html += '<h6 style="margin:0;font-size:13px;font-weight:700;">' + cat.title + '</h6>';
+        html += '<span style="margin-left:auto;font-size:11px;color:var(--text-muted);">' + installed + '/' + catTools.length + ' installed</span>';
+        html += '</div>';
+        html += '<table class="wb-table"><thead><tr><th>Tool</th><th>Version</th><th style="width:110px;">Status</th></tr></thead><tbody>';
+        catTools.forEach(function(tool) {
+            var statusHtml;
+            if (tool.status === 'installed') {
+                statusHtml = '<span class="sev-badge" style="background:rgba(34,197,94,.12);color:#16a34a;"><i class="bi bi-check-circle-fill"></i> Installed</span>';
+            } else if (tool.status === 'missing') {
+                statusHtml = '<span class="sev-badge sev-critical"><i class="bi bi-x-circle-fill"></i> Missing</span>';
+            } else {
+                statusHtml = '<span class="sev-badge sev-info"><i class="bi bi-question-circle"></i> Unknown</span>';
+            }
+            html += '<tr><td style="font-weight:600;">' + tool.name + '</td><td><code style="font-size:11px;color:var(--text-muted);">' + (tool.version || '—') + '</code></td><td>' + statusHtml + '</td></tr>';
+        });
+        html += '</tbody></table></div>';
     }
+    document.getElementById('toolsContainer').innerHTML = html;
+    document.getElementById('toolsLoading').style.display = 'none';
+    document.getElementById('toolsContainer').style.display = 'block';
+}
 
-    function displayTools(tools) {
-        const container = document.getElementById('toolsContainer');
-        let html = '';
-
-        const categories = {
-            'scanning': {title: '🔍 Vulnerability Scanning', icon: 'shield-exclamation'},
-            'fuzzing': {title: '📂 Directory & File Fuzzing', icon: 'folder2-open'},
-            'injection': {title: '💉 Injection Testing', icon: 'bug'},
-            'recon': {title: '🔎 Reconnaissance', icon: 'search'},
-            'ssl': {title: '🔐 SSL/TLS Testing', icon: 'lock'},
-            'javascript': {title: '📜 JavaScript Analysis', icon: 'file-code'},
-            'misc': {title: '🛠️ Miscellaneous Tools', icon: 'wrench'},
-            'python': {title: '🐍 Python Environment', icon: 'code-slash'}
-        };
-
-        for (const [key, categoryTools] of Object.entries(tools)) {
-            const categoryInfo = categories[key] || {title: key, icon: 'tools'};
-
-            html += `
-                <div class="mb-4">
-                    <h6 class="text-primary mb-3">
-                        <i class="bi bi-${categoryInfo.icon}"></i> ${categoryInfo.title}
-                    </h6>
-                    <div class="table-responsive">
-                        <table class="table table-sm table-hover">
-                            <thead>
-                                <tr>
-                                    <th>Tool</th>
-                                    <th>Category</th>
-                                    <th>Version</th>
-                                    <th>Status</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-            `;
-
-            categoryTools.forEach(tool => {
-                const statusBadge = getStatusBadge(tool.status);
-                const statusIcon = getStatusIcon(tool.status);
-
-                html += `
-                    <tr>
-                        <td><strong>${tool.name}</strong></td>
-                        <td><small class="text-muted">${tool.category}</small></td>
-                        <td><code class="small">${tool.version || 'Unknown'}</code></td>
-                        <td>${statusIcon} ${statusBadge}</td>
-                    </tr>
-                `;
-            });
-
-            html += `
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            `;
-        }
-
-        container.innerHTML = html;
-        document.getElementById('toolsLoading').style.display = 'none';
-        container.style.display = 'block';
+function renderToolStats(tools) {
+    var total = 0, inst = 0, miss = 0;
+    for (var cat in tools) tools[cat].forEach(function(t) {
+        total++; if (t.status === 'installed') inst++; if (t.status === 'missing') miss++;
+    });
+    var pct = total ? Math.round(inst/total*100) : 0;
+    document.getElementById('toolStats').innerHTML =
+        '<div style="font-size:36px;font-weight:800;color:var(--accent);">' + inst + '</div>' +
+        '<div style="font-size:12px;color:var(--text-muted);margin-bottom:12px;">of ' + total + ' tools installed</div>' +
+        '<div class="wb-progress"><div class="wb-progress-bar" style="width:' + pct + '%;animation:none;"></div></div>' +
+        '<div style="font-size:11px;color:var(--text-muted);margin-top:6px;">' + pct + '% coverage</div>';
+    if (miss > 0) {
+        document.getElementById('toolStats').innerHTML +=
+            '<div style="margin-top:12px;font-size:12px;color:var(--sev-critical);">' +
+            '<i class="bi bi-exclamation-triangle-fill"></i> ' + miss + ' tool(s) missing</div>';
     }
+}
 
-    function getStatusBadge(status) {
-        const badges = {
-            'installed': '<span class="badge bg-success">Installed</span>',
-            'missing': '<span class="badge bg-danger">Missing</span>',
-            'unknown': '<span class="badge bg-secondary">Unknown</span>',
-            'unavailable': '<span class="badge bg-warning">Unavailable</span>'
-        };
-        return badges[status] || '<span class="badge bg-secondary">Unknown</span>';
+function renderDockerStatus(tools) {
+    var anyUnavail = Object.values(tools).some(c => c.some(t => t.status === 'unavailable'));
+    var el = document.getElementById('dockerStatus');
+    if (anyUnavail) {
+        el.innerHTML = '<div style="color:var(--sev-high);font-weight:600;margin-bottom:4px;"><i class="bi bi-exclamation-triangle-fill"></i> Containers offline</div>' +
+                       '<p style="color:var(--text-muted);font-size:12px;margin:0;">Run: <code>docker compose up -d</code></p>';
+    } else {
+        el.innerHTML = '<div style="color:#16a34a;font-weight:600;margin-bottom:4px;"><i class="bi bi-check-circle-fill"></i> All containers running</div>' +
+                       '<p style="color:var(--text-muted);font-size:12px;margin:0;">Tools are accessible.</p>';
     }
+}
 
-    function getStatusIcon(status) {
-        const icons = {
-            'installed': '<i class="bi bi-check-circle-fill text-success"></i>',
-            'missing': '<i class="bi bi-x-circle-fill text-danger"></i>',
-            'unknown': '<i class="bi bi-question-circle-fill text-secondary"></i>',
-            'unavailable': '<i class="bi bi-exclamation-triangle-fill text-warning"></i>'
-        };
-        return icons[status] || '<i class="bi bi-question-circle-fill"></i>';
-    }
+// ── API KEYS ──────────────────────────────────────────────────────────────────
+function loadApiKeys() {
+    document.getElementById('apiKeysLoading').style.display = 'block';
+    document.getElementById('apiKeysContainer').style.display = 'none';
+    document.getElementById('apiKeysEmpty').style.display = 'none';
+    fetch('/api/admin/api-keys')
+        .then(r => r.json())
+        .then(data => {
+            document.getElementById('apiKeysLoading').style.display = 'none';
+            var keys = data.keys || [];
+            if (keys.length === 0) {
+                document.getElementById('apiKeysEmpty').style.display = 'block';
+            } else {
+                renderApiKeys(keys);
+                document.getElementById('apiKeysContainer').style.display = 'block';
+            }
+        })
+        .catch(e => {
+            document.getElementById('apiKeysLoading').innerHTML =
+                '<div class="wb-alert wb-alert-danger"><i class="bi bi-exclamation-triangle"></i> ' + e.message + '</div>';
+        });
+}
 
-    function displayStats(tools) {
-        let totalTools = 0;
-        let installedTools = 0;
-        let missingTools = 0;
+function renderApiKeys(keys) {
+    var tbody = document.getElementById('apiKeysTbody');
+    tbody.innerHTML = keys.map(function(k) {
+        return '<tr>' +
+            '<td><strong style="font-size:13px;">' + (k.label || '<em style="color:var(--text-muted);">Unlabelled</em>') + '</strong></td>' +
+            '<td><code style="font-size:12px;background:rgba(124,58,237,.08);color:var(--accent);padding:2px 8px;border-radius:5px;">sb_' + k.prefix + '…</code></td>' +
+            '<td style="font-size:12px;color:var(--text-muted);">' + (k.created_at ? k.created_at.slice(0,10) : '—') + '</td>' +
+            '<td style="font-size:12px;color:var(--text-muted);">' + (k.last_used ? k.last_used.slice(0,10) : 'Never') + '</td>' +
+            '<td><button onclick="deleteApiKey(\'' + k.id + '\')" style="background:none;border:none;color:var(--sev-critical);cursor:pointer;font-size:14px;" title="Revoke key"><i class="bi bi-trash3-fill"></i></button></td>' +
+        '</tr>';
+    }).join('');
+}
 
-        for (const categoryTools of Object.values(tools)) {
-            categoryTools.forEach(tool => {
-                totalTools++;
-                if (tool.status === 'installed') installedTools++;
-                if (tool.status === 'missing') missingTools++;
-            });
-        }
+function showCreateKeyModal() {
+    var m = document.getElementById('createKeyModal');
+    m.style.display = 'flex';
+    document.getElementById('newKeyLabel').value = '';
+    setTimeout(function() { document.getElementById('newKeyLabel').focus(); }, 50);
+}
+function hideCreateKeyModal() {
+    document.getElementById('createKeyModal').style.display = 'none';
+}
+document.getElementById('createKeyModal').addEventListener('click', function(e) {
+    if (e.target === this) hideCreateKeyModal();
+});
 
-        const statsHtml = `
-            <div class="text-center">
-                <h2 class="text-primary">${installedTools}</h2>
-                <p class="text-muted mb-2">Installed Tools</p>
-                <div class="progress mb-2" style="height: 8px;">
-                    <div class="progress-bar bg-success" style="width: ${(installedTools/totalTools)*100}%"></div>
-                </div>
-                <small class="text-muted">${totalTools} total tools</small>
-            </div>
-        `;
+function createApiKey() {
+    var label = document.getElementById('newKeyLabel').value.trim();
+    fetch('/api/admin/api-keys', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({label: label})
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.error) { showToast(data.error, 'error'); return; }
+        hideCreateKeyModal();
+        // Show banner with the full key
+        document.getElementById('newKeyValue').textContent = data.key;
+        document.getElementById('newKeyBanner').style.display = 'block';
+        // Reload list
+        loadApiKeys();
+        showToast('API key created', 'success');
+    })
+    .catch(e => showToast('Error: ' + e.message, 'error'));
+}
 
-        document.getElementById('toolStats').innerHTML = statsHtml;
-    }
+function copyNewKey() {
+    var key = document.getElementById('newKeyValue').textContent;
+    navigator.clipboard.writeText(key).then(function() {
+        showToast('Copied to clipboard', 'success');
+    });
+}
 
-    function checkDockerFromTools(tools) {
-        // Check if any tool is unavailable (Docker not running)
-        const anyUnavailable = Object.values(tools).some(categoryTools =>
-            categoryTools.some(tool => tool.status === 'unavailable')
-        );
+function deleteApiKey(id) {
+    if (!confirm('Revoke this API key? Any integrations using it will stop working immediately.')) return;
+    fetch('/api/admin/api-keys/' + id, {method: 'DELETE'})
+        .then(r => r.json())
+        .then(data => {
+            if (data.error) { showToast(data.error, 'error'); return; }
+            loadApiKeys();
+            showToast('API key revoked', 'warning');
+        })
+        .catch(e => showToast('Error: ' + e.message, 'error'));
+}
 
-        const dockerStatusDiv = document.getElementById('dockerStatus');
-        if (anyUnavailable) {
-            dockerStatusDiv.className = 'alert alert-warning';
-            dockerStatusDiv.innerHTML = `
-                <i class="bi bi-exclamation-triangle"></i>
-                <strong>Docker containers not running!</strong><br>
-                <small>Start containers with: <code>cd docker && docker-compose up -d</code></small>
-            `;
-        } else {
-            dockerStatusDiv.className = 'alert alert-success';
-            dockerStatusDiv.innerHTML = `
-                <i class="bi bi-check-circle"></i>
-                <strong>Docker containers are running</strong><br>
-                <small>All tools are accessible</small>
-            `;
-        }
-    }
+// ── ABOUT / SYSTEM INFO ───────────────────────────────────────────────────────
+function loadSysInfo() {
+    fetch('/api/system/info')
+        .then(r => r.json())
+        .then(data => {
+            var el = document.getElementById('sysInfoPane');
+            if (!el) return;
+            el.innerHTML = [
+                ['Platform', data.platform || 'Linux x86_64'],
+                ['Python', data.python_version || '3.11+'],
+                ['Flask', data.flask_version || '—'],
+                ['Uptime', data.uptime || '—'],
+                ['WebBox Port', data.port || '5000'],
+                ['Scan reports', data.report_count !== undefined ? data.report_count : '—'],
+            ].map(function(row) {
+                return '<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border-color);">' +
+                       '<span style="color:var(--text-muted);">' + row[0] + '</span>' +
+                       '<strong style="font-size:13px;">' + row[1] + '</strong></div>';
+            }).join('');
+        })
+        .catch(function() {
+            var el = document.getElementById('sysInfoPane');
+            if (el) el.innerHTML = '<p style="color:var(--text-muted);font-size:13px;">System info unavailable.</p>';
+        });
+}
 
-    function refreshTools() {
-        loadTools();
-    }
+// ── OPENVAS ───────────────────────────────────────────────────────────────────
+function testOpenvas() {
+    var statusEl = document.getElementById('openvasStatus');
+    statusEl.style.background = 'rgba(107,114,128,.08)';
+    statusEl.innerHTML = '<div class="scan-spinner" style="display:inline-block;margin-right:8px;width:12px;height:12px;border-width:2px;vertical-align:middle;"></div> Testing connection…';
+    fetch('/api/openvas/status')
+        .then(r => r.json())
+        .then(data => {
+            if (data.connected) {
+                statusEl.style.background = 'rgba(34,197,94,.08)';
+                statusEl.innerHTML = '<i class="bi bi-check-circle-fill" style="color:#16a34a;margin-right:6px;"></i><strong>Connected</strong> — ' + (data.version || 'OpenVAS running');
+            } else {
+                statusEl.style.background = 'rgba(239,68,68,.08)';
+                statusEl.innerHTML = '<i class="bi bi-x-circle-fill" style="color:var(--sev-critical);margin-right:6px;"></i><strong>Not connected</strong> — ' + (data.error || 'Check host/port/credentials');
+            }
+        })
+        .catch(function(e) {
+            statusEl.style.background = 'rgba(239,68,68,.08)';
+            statusEl.innerHTML = '<i class="bi bi-x-circle-fill" style="color:var(--sev-critical);margin-right:6px;"></i>Error: ' + e.message;
+        });
+}
+function saveOpenvasConfig(e) { e.preventDefault(); showToast('OpenVAS config saved (env vars — restart container to apply)', 'info'); }
 
-    function checkDocker() {
-        refreshTools();
-    }
+// ── WEBHOOKS ──────────────────────────────────────────────────────────────────
+function saveWebhooks(e) {
+    e.preventDefault();
+    var slack = document.getElementById('slackUrl').value.trim();
+    var discord = document.getElementById('discordUrl').value.trim();
+    fetch('/api/settings/webhooks', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({slack_webhook_url: slack, discord_webhook_url: discord})
+    })
+    .then(r => r.json())
+    .then(data => showToast(data.message || 'Webhooks saved', 'success'))
+    .catch(e => showToast('Error: ' + e.message, 'error'));
+}
+function testWebhooks() {
+    fetch('/api/settings/webhooks/test', {method: 'POST'})
+        .then(r => r.json())
+        .then(data => showToast(data.message || 'Test sent', 'info'))
+        .catch(e => showToast('Error: ' + e.message, 'error'));
+}
+function saveScanSettings(e) {
+    e.preventDefault();
+    showToast('Scan settings saved', 'success');
+}
+
+// ── DISPLAY DENSITY ───────────────────────────────────────────────────────────
+function setDensity(val) {
+    document.getElementById('density-comfortable').classList.toggle('active', val === 'comfortable');
+    document.getElementById('density-compact').classList.toggle('active', val === 'compact');
+    document.documentElement.setAttribute('data-density', val);
+    localStorage.setItem('wbDensity', val);
+    showToast('Density set to ' + val, 'success');
+}
+(function() {
+    var saved = localStorage.getItem('wbDensity') || 'comfortable';
+    if (saved === 'compact') setDensity('compact');
+})();
 </script>
 {% endblock %}

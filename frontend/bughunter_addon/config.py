@@ -46,7 +46,7 @@ _DEFAULT_LLM_MODEL = os.environ.get(
     "BUGHUNTER_LLM_MODEL",
     "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q4_K_M-GGUF",
 )
-LLM_TIMEOUT_SECONDS = int(os.environ.get("BUGHUNTER_LLM_TIMEOUT", "180"))
+LLM_TIMEOUT_SECONDS = int(os.environ.get("BUGHUNTER_LLM_TIMEOUT", "600"))
 
 # Ollama context size on the GPU server. Raised to 16 K on 2026-11-30.
 LLM_NUM_CTX = int(os.environ.get("BUGHUNTER_LLM_NUM_CTX", "16384"))
@@ -60,6 +60,14 @@ def current_llm_url() -> str:
 
 def current_llm_model() -> str:
     return runtime_setting("llm_model", _DEFAULT_LLM_MODEL)
+
+
+def current_llm_timeout() -> int:
+    val = runtime_setting("llm_timeout", str(LLM_TIMEOUT_SECONDS))
+    try:
+        return int(val)
+    except (ValueError, TypeError):
+        return LLM_TIMEOUT_SECONDS
 
 
 # Back-compat aliases — any code that imports LLM_BASE_URL / LLM_MODEL still

@@ -150,6 +150,7 @@ STATIC_RULES = {
 
     '/profiles':                      'profiles:read',
     '/api/audit-profiles':            {'GET': 'profiles:read', 'POST': 'profiles:write'},
+    '/api/admin/api-keys':            {'GET': 'settings:read', 'POST': 'settings:write'},
 
     '/quarterly-audit':               'quarterly_audit:read',
     '/api/audit-reports':             'quarterly_audit:read',
@@ -697,7 +698,13 @@ def _gate():
     if path.startswith('/admin/') or path.startswith('/api/admin/'):
         return None  # handled by _require_admin() inside each view
 
+    # API key authentication (CI/CD, automation)
     if not user:
+        raw_key = _api_key_from_request()
+        if raw_key:
+            key_record = verify_api_key(raw_key)
+            if key_record:
+                return None  # valid API key — full access to API routes
         if _wants_json(path):
             return jsonify({'success': False, 'error': 'Authentication required'}), 401
         return redirect(url_for('spy_auth.login', next=path))
@@ -781,11 +788,100 @@ def _template_context():
 # Public entry point
 # ---------------------------------------------------------------------------
 def init_auth(app):
-    # Applies only when "Remember me" was checked at login (session.permanent=True);
-    # an unchecked login uses a plain session cookie that expires when the browser closes.
     app.config.setdefault('PERMANENT_SESSION_LIFETIME', timedelta(days=30))
+    app.config.setdefault('SESSION_COOKIE_HTTPONLY', True)
+    app.config.setdefault('SESSION_COOKIE_SAMESITE', 'Lax')
+    app.config.setdefault('WTF_CSRF_TIME_LIMIT', None)
     seed_defaults()
+    _seed_api_keys()
     app.register_blueprint(bp)
     app.before_request(_gate)
+    app.after_request(_add_security_headers)
     app.after_request(_filter_audit_profiles_response)
     app.context_processor(_template_context)
+
+
+def _add_security_headers(response):
+    """Attach security headers to every response."""
+    response.headers.setdefault('X-Content-Type-Options', 'nosniff')
+    response.headers.setdefault('X-Frame-Options', 'SAMEORIGIN')
+    response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
+    response.headers.setdefault('Permissions-Policy', 'geolocation=(), microphone=(), camera=()')
+    return response
+
+
+# ---------------------------------------------------------------------------
+# API Key management  (CI/CD + automation use)
+# ---------------------------------------------------------------------------
+_API_KEYS_FILE = _CONFIG_DIR / 'api_keys.json'
+
+
+def _load_api_keys():
+    return _load_json(_API_KEYS_FILE, [])
+
+
+def _save_api_keys(keys):
+    _save_json(_API_KEYS_FILE, keys)
+
+
+def _seed_api_keys():
+    """No-op seed — api_keys.json is created empty on first run."""
+    if not _API_KEYS_FILE.exists():
+        _save_api_keys([])
+
+
+def verify_api_key(raw_key: str):
+    """Return the api_key record if raw_key is valid and active, else None."""
+    for entry in _load_api_keys():
+        if entry.get('active') and entry.get('key') == raw_key:
+            return entry
+    return None
+
+
+def _api_key_from_request():
+    """Extract API key from X-API-Key header or ?api_key= query param."""
+    return (
+        request.headers.get('X-API-Key')
+        or request.headers.get('Authorization', '').removeprefix('Bearer ').strip()
+        or request.args.get('api_key', '')
+    )
+
+
+@bp.route('/api/admin/api-keys', methods=['GET', 'POST'])
+def api_keys():
+    denied = _require_admin()
+    if denied:
+        return denied
+    if request.method == 'GET':
+        keys = [{k: v for k, v in e.items() if k != 'key'} for e in _load_api_keys()]
+        return jsonify({'success': True, 'api_keys': keys})
+
+    data = request.json or {}
+    label = (data.get('label') or '').strip()
+    if not label:
+        return jsonify({'success': False, 'error': 'label is required'}), 400
+    raw_key = 'sb_' + secrets.token_hex(24)
+    with _LOCK:
+        keys = _load_api_keys()
+        keys.append({
+            'id': 'ak_' + secrets.token_hex(6),
+            'label': label,
+            'key': raw_key,
+            'active': True,
+            'created': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+        })
+        _save_api_keys(keys)
+    return jsonify({'success': True, 'key': raw_key,
+                    'note': 'Store this key securely — it will not be shown again.'})
+
+
+@bp.route('/api/admin/api-keys/<key_id>', methods=['DELETE'])
+def api_key_delete(key_id):
+    denied = _require_admin()
+    if denied:
+        return denied
+    with _LOCK:
+        keys = _load_api_keys()
+        keys = [k for k in keys if k['id'] != key_id]
+        _save_api_keys(keys)
+    return jsonify({'success': True})

@@ -1,0 +1,584 @@
+{% extends "base.html" %}
+
+{% block title %}AI Agent — SpyBees{% endblock %}
+{% block topbar_icon %}robot{% endblock %}
+{% block topbar_title %}AI Agent — Autonomous VAPT{% endblock %}
+
+{% block extra_css %}
+<style>
+/* ── Layout ──────────────────────────────────────────────────────── */
+.agent-wrap      { display:flex; gap:18px; align-items:flex-start; }
+.agent-left      { flex:0 0 340px; display:flex; flex-direction:column; gap:14px; }
+.agent-right     { flex:1; min-width:0; display:flex; flex-direction:column; gap:14px; }
+
+@media(max-width:900px){
+  .agent-wrap    { flex-direction:column; }
+  .agent-left    { flex:none; width:100%; }
+}
+
+/* ── Cards ───────────────────────────────────────────────────────── */
+.ag-card {
+  background: var(--bg-card, #fff);
+  border: 1.5px solid var(--border-color, #e5e7eb);
+  border-radius: 12px;
+  padding: 18px 20px;
+}
+.ag-card-title {
+  font-weight: 700; font-size: 13px; color: var(--text-main);
+  display: flex; align-items: center; gap: 8px; margin-bottom: 14px;
+}
+.ag-card-title i { color: var(--accent, #7c3aed); font-size: 15px; }
+
+/* ── Form ────────────────────────────────────────────────────────── */
+.ag-label  { font-size: 12px; font-weight: 600; color: var(--text-muted); margin-bottom: 5px; }
+.ag-input  {
+  width: 100%; padding: 9px 12px; border-radius: 8px; font-size: 13px;
+  border: 1.5px solid var(--border-color, #e5e7eb);
+  background: var(--bg-input, #f9fafb); color: var(--text-main);
+  transition: border-color .15s;
+}
+.ag-input:focus { outline:none; border-color: var(--accent, #7c3aed); }
+textarea.ag-input { resize:vertical; min-height:70px; }
+
+.skill-btn {
+  border: 1.5px solid var(--border-color); border-radius: 8px; padding: 7px 10px;
+  font-size: 11px; font-weight: 600; cursor: pointer; transition: all .15s;
+  background: var(--bg-card); color: var(--text-muted); text-align: center;
+}
+.skill-btn:hover  { border-color: var(--accent); color: var(--accent); }
+.skill-btn.active { border-color: var(--accent); background: rgba(124,58,237,.1); color: var(--accent); }
+
+.btn-run {
+  width: 100%; padding: 11px; border-radius: 9px; border: none; cursor: pointer;
+  font-weight: 700; font-size: 14px; letter-spacing: .3px;
+  background: var(--accent, #7c3aed); color: #fff; transition: opacity .15s;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+}
+.btn-run:hover    { opacity: .88; }
+.btn-run:disabled { opacity: .5; cursor: not-allowed; }
+
+.btn-stop {
+  width:100%; padding:9px; border-radius:9px; border:1.5px solid #dc2626;
+  background:transparent; color:#dc2626; font-weight:700; font-size:13px;
+  cursor:pointer; transition:all .15s; display:flex; align-items:center;
+  justify-content:center; gap:7px;
+}
+.btn-stop:hover { background:#dc2626; color:#fff; }
+
+/* ── Status badge ────────────────────────────────────────────────── */
+.ag-status {
+  display:inline-flex; align-items:center; gap:6px;
+  padding:4px 11px; border-radius:20px; font-size:11px; font-weight:700;
+}
+.ag-status.running  { background:rgba(234,179,8,.15);  color:#b45309; }
+.ag-status.done     { background:rgba(34,197,94,.15);  color:#15803d; }
+.ag-status.error    { background:rgba(220,38,38,.15);  color:#dc2626; }
+.ag-status.stopped  { background:rgba(107,114,128,.15); color:#6b7280; }
+.ag-status.idle     { background:rgba(107,114,128,.1);  color:#9ca3af; }
+
+.pulse { animation: pulse-anim 1.1s infinite; }
+@keyframes pulse-anim { 0%,100%{opacity:1} 50%{opacity:.35} }
+
+/* ── Progress bar ────────────────────────────────────────────────── */
+.ag-progress-wrap { background: var(--border-color); border-radius:4px; height:5px; overflow:hidden; }
+.ag-progress-bar  { height:5px; border-radius:4px; background:var(--accent); transition:width .4s; }
+
+/* ── Activity feed ───────────────────────────────────────────────── */
+.ag-feed {
+  height: 320px; overflow-y: auto; display:flex; flex-direction:column; gap:6px;
+  font-size: 12px; padding: 4px 2px;
+}
+.ag-feed-item {
+  padding: 7px 11px; border-radius: 8px; border-left: 3px solid;
+  background: var(--bg-input, #f9fafb);
+  animation: fadeIn .2s ease;
+}
+@keyframes fadeIn { from{opacity:0;transform:translateY(4px)} to{opacity:1;transform:none} }
+.ag-feed-item.http_request  { border-color: #3b82f6; }
+.ag-feed-item.run_tool      { border-color: #f59e0b; }
+.ag-feed-item.report_finding{ border-color: #dc2626; }
+.ag-feed-item.done          { border-color: #22c55e; }
+.ag-feed-item.info          { border-color: #9ca3af; }
+
+.ag-feed-action { font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; }
+.ag-feed-item.http_request  .ag-feed-action { color:#3b82f6; }
+.ag-feed-item.run_tool      .ag-feed-action { color:#f59e0b; }
+.ag-feed-item.report_finding .ag-feed-action{ color:#dc2626; }
+.ag-feed-item.done          .ag-feed-action { color:#22c55e; }
+.ag-feed-item.info          .ag-feed-action { color:#9ca3af; }
+
+.ag-feed-text { color: var(--text-muted); margin-top: 2px; line-height: 1.45; }
+
+/* ── Findings list ───────────────────────────────────────────────── */
+.ag-finding {
+  padding: 10px 13px; border-radius: 9px; border: 1.5px solid var(--border-color);
+  display:flex; align-items:flex-start; gap:11px; animation: fadeIn .25s;
+}
+.ag-finding-sev {
+  flex-shrink:0; padding:2px 8px; border-radius:5px; font-size:10px; font-weight:800;
+  text-transform:uppercase; letter-spacing:.5px;
+}
+.sev-critical { background:rgba(220,38,38,.15); color:#dc2626; }
+.sev-high     { background:rgba(234,88,12,.15);  color:#ea580c; }
+.sev-medium   { background:rgba(234,179,8,.15);  color:#b45309; }
+.sev-low      { background:rgba(37,99,235,.15);  color:#2563eb; }
+.sev-info     { background:rgba(107,114,128,.1); color:#6b7280; }
+
+.ag-finding-body { flex:1; min-width:0; }
+.ag-finding-title { font-weight:700; font-size:13px; color:var(--text-main); }
+.ag-finding-url   { font-size:11px; color:var(--accent); word-break:break-all; margin-top:2px; }
+.ag-finding-desc  { font-size:11px; color:var(--text-muted); margin-top:4px; line-height:1.45; }
+.ag-finding-badge {
+  flex-shrink:0; padding:2px 8px; border-radius:5px; font-size:10px; font-weight:700;
+}
+.badge-exploited   { background:rgba(220,38,38,.12); color:#dc2626; }
+.badge-unexploited { background:rgba(107,114,128,.1); color:#9ca3af; }
+
+/* ── Sessions history ────────────────────────────────────────────── */
+.ag-session-row {
+  display:flex; align-items:center; gap:10px; padding:9px 12px;
+  border-radius:8px; border:1.5px solid var(--border-color);
+  cursor:pointer; transition:border-color .15s;
+  font-size:12px;
+}
+.ag-session-row:hover { border-color:var(--accent); }
+.ag-session-row.active-session { border-color:var(--accent); background:rgba(124,58,237,.04); }
+.ag-session-target { font-weight:700; color:var(--text-main); flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ag-session-meta   { color:var(--text-muted); font-size:11px; white-space:nowrap; }
+
+/* ── Empty state ─────────────────────────────────────────────────── */
+.ag-empty {
+  text-align:center; padding:40px 20px; color:var(--text-muted);
+}
+.ag-empty i { font-size:36px; opacity:.3; display:block; margin-bottom:10px; }
+
+/* ── Dark mode adjustments ───────────────────────────────────────── */
+[data-theme=dark] .ag-card        { background:#1e1e2e; border-color:#2d2d3f; }
+[data-theme=dark] .ag-input       { background:#16162a; border-color:#2d2d3f; color:#e2e8f0; }
+[data-theme=dark] .ag-feed-item   { background:#16162a; }
+[data-theme=dark] .ag-finding     { border-color:#2d2d3f; }
+[data-theme=dark] .ag-session-row { border-color:#2d2d3f; }
+[data-theme=dark] .skill-btn      { background:#1e1e2e; border-color:#2d2d3f; color:#94a3b8; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="agent-wrap">
+
+  <!-- ══════════ LEFT PANEL ══════════ -->
+  <div class="agent-left">
+
+    <!-- New Session card -->
+    <div class="ag-card">
+      <div class="ag-card-title"><i class="bi bi-robot"></i> New Agent Session</div>
+
+      <div class="mb-3">
+        <div class="ag-label">Target URL</div>
+        <input id="agTarget" type="url" class="ag-input" placeholder="https://target.example.com">
+      </div>
+
+      <div class="mb-3">
+        <div class="ag-label">Objective</div>
+        <textarea id="agObjective" class="ag-input" rows="3"
+          placeholder="Find all security vulnerabilities and misconfigurations"></textarea>
+      </div>
+
+      <div class="mb-3">
+        <div class="ag-label">Skill Level</div>
+        <div class="d-flex gap-2">
+          <div class="skill-btn flex-fill" data-iter="8"  onclick="selectSkill(this)">
+            <i class="bi bi-star"></i><div style="margin-top:3px;">Junior</div>
+            <div style="font-size:10px;opacity:.7;">8 iters</div>
+          </div>
+          <div class="skill-btn flex-fill active" data-iter="15" onclick="selectSkill(this)">
+            <i class="bi bi-star-half"></i><div style="margin-top:3px;">Senior</div>
+            <div style="font-size:10px;opacity:.7;">15 iters</div>
+          </div>
+          <div class="skill-btn flex-fill" data-iter="30" onclick="selectSkill(this)">
+            <i class="bi bi-stars"></i><div style="margin-top:3px;">Expert</div>
+            <div style="font-size:10px;opacity:.7;">30 iters</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Optional auth -->
+      <div class="mb-3">
+        <div class="ag-label d-flex align-items-center justify-content-between">
+          Auth (optional)
+          <span style="cursor:pointer;color:var(--accent);font-size:11px;" onclick="toggleAuth()">
+            <i class="bi bi-chevron-down" id="authChevron"></i>
+          </span>
+        </div>
+        <div id="authPanel" style="display:none;margin-top:8px;">
+          <div class="ag-label">Session Cookie (name=value)</div>
+          <input id="agCookie" type="text" class="ag-input mb-2" placeholder="session=abc123">
+          <div class="ag-label">Authorization Header</div>
+          <input id="agAuthHeader" type="text" class="ag-input" placeholder="Bearer eyJ...">
+        </div>
+      </div>
+
+      <button id="btnRun" class="btn-run" onclick="startAgent()">
+        <i class="bi bi-play-fill"></i> Start Agent
+      </button>
+      <div style="margin-top:8px;">
+        <button id="btnStop" class="btn-stop" onclick="stopAgent()" style="display:none;">
+          <i class="bi bi-stop-fill"></i> Stop Agent
+        </button>
+      </div>
+    </div>
+
+    <!-- Current session status -->
+    <div class="ag-card" id="statusCard" style="display:none;">
+      <div class="ag-card-title"><i class="bi bi-activity"></i> Current Session</div>
+      <div class="d-flex align-items-center justify-content-between mb-2">
+        <span id="statusBadge" class="ag-status idle">Idle</span>
+        <span id="statusIter" style="font-size:12px;color:var(--text-muted);">—</span>
+      </div>
+      <div class="ag-progress-wrap mb-2">
+        <div class="ag-progress-bar" id="progressBar" style="width:0%"></div>
+      </div>
+      <div style="font-size:11px;color:var(--text-muted);">
+        <i class="bi bi-bullseye" style="margin-right:4px;"></i>
+        <span id="statusTarget">—</span>
+      </div>
+      <div style="font-size:11px;color:var(--text-muted);margin-top:3px;" id="statusDuration"></div>
+    </div>
+
+    <!-- Past sessions -->
+    <div class="ag-card">
+      <div class="ag-card-title"><i class="bi bi-clock-history"></i> Session History</div>
+      <div id="sessionList" style="display:flex;flex-direction:column;gap:6px;max-height:280px;overflow-y:auto;">
+        <div class="ag-empty"><i class="bi bi-clock"></i>No sessions yet</div>
+      </div>
+    </div>
+
+  </div><!-- /agent-left -->
+
+  <!-- ══════════ RIGHT PANEL ══════════ -->
+  <div class="agent-right">
+
+    <!-- Activity feed -->
+    <div class="ag-card" style="flex:1;">
+      <div class="ag-card-title">
+        <i class="bi bi-terminal"></i> Agent Activity
+        <span id="feedLiveBadge" class="ag-status running pulse" style="display:none;margin-left:auto;">
+          <i class="bi bi-broadcast"></i> Live
+        </span>
+      </div>
+      <div class="ag-feed" id="agFeed">
+        <div class="ag-empty" id="feedEmpty">
+          <i class="bi bi-terminal"></i>
+          Start a session to see live agent activity
+        </div>
+      </div>
+    </div>
+
+    <!-- Findings -->
+    <div class="ag-card">
+      <div class="ag-card-title">
+        <i class="bi bi-shield-exclamation"></i> Findings
+        <span id="findingsCount" style="margin-left:auto;background:var(--accent);color:#fff;border-radius:12px;padding:1px 9px;font-size:11px;font-weight:700;">0</span>
+      </div>
+      <div id="findingsList" style="display:flex;flex-direction:column;gap:8px;max-height:340px;overflow-y:auto;">
+        <div class="ag-empty" id="findingsEmpty">
+          <i class="bi bi-shield-check"></i>
+          Confirmed findings will appear here
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /agent-right -->
+
+</div><!-- /agent-wrap -->
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// ── State ──────────────────────────────────────────────────────────
+let _sid       = null;   // current session id
+let _pollTimer = null;   // setInterval handle
+let _maxIter   = 15;
+let _sessions  = [];     // all known sessions
+
+// ── Skill selector ─────────────────────────────────────────────────
+function selectSkill(el) {
+  document.querySelectorAll('.skill-btn').forEach(b => b.classList.remove('active'));
+  el.classList.add('active');
+  _maxIter = parseInt(el.dataset.iter);
+}
+
+// ── Auth panel toggle ──────────────────────────────────────────────
+function toggleAuth() {
+  const p = document.getElementById('authPanel');
+  const c = document.getElementById('authChevron');
+  const open = p.style.display === 'none';
+  p.style.display = open ? 'block' : 'none';
+  c.className = open ? 'bi bi-chevron-up' : 'bi bi-chevron-down';
+}
+
+// ── Start agent ────────────────────────────────────────────────────
+async function startAgent() {
+  const target    = document.getElementById('agTarget').value.trim();
+  const objective = document.getElementById('agObjective').value.trim()
+                 || 'Find all security vulnerabilities and misconfigurations';
+  const cookieRaw = document.getElementById('agCookie').value.trim();
+  const authHdr   = document.getElementById('agAuthHeader').value.trim();
+
+  if (!target) { alert('Enter a target URL.'); return; }
+
+  const body = { target, objective, max_iterations: _maxIter };
+  if (cookieRaw) {
+    const [k, ...rest] = cookieRaw.split('=');
+    body.auth_cookies = { [k.trim()]: rest.join('=').trim() };
+  }
+  if (authHdr) {
+    body.auth_headers = { 'Authorization': authHdr };
+  }
+
+  document.getElementById('btnRun').disabled  = true;
+  document.getElementById('btnStop').style.display = '';
+
+  clearFeed();
+  clearFindings();
+  feedAdd('info', 'Session', `Starting agent on ${target}…`);
+
+  try {
+    const r = await fetch('/api/agent/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const d = await r.json();
+    if (!d.success) { feedAdd('info', 'Error', d.error); resetUI(); return; }
+    _sid = d.session_id;
+    showStatus(target, 'running', 0, _maxIter);
+    document.getElementById('statusCard').style.display = '';
+    startPoll();
+  } catch(e) {
+    feedAdd('info', 'Error', e.message);
+    resetUI();
+  }
+}
+
+// ── Stop agent ─────────────────────────────────────────────────────
+async function stopAgent() {
+  if (!_sid) return;
+  await fetch(`/api/agent/stop/${_sid}`, { method: 'POST' });
+  feedAdd('info', 'Stopped', 'Agent session stopped by user.');
+  stopPoll();
+  resetUI();
+}
+
+// ── Polling ────────────────────────────────────────────────────────
+function startPoll() {
+  _pollTimer = setInterval(poll, 3000);
+}
+function stopPoll() {
+  if (_pollTimer) { clearInterval(_pollTimer); _pollTimer = null; }
+  document.getElementById('feedLiveBadge').style.display = 'none';
+  document.getElementById('btnStop').style.display = 'none';
+}
+function resetUI() {
+  document.getElementById('btnRun').disabled = false;
+  document.getElementById('btnStop').style.display = 'none';
+  stopPoll();
+}
+
+let _knownLogLen = 0;
+let _knownFindings = 0;
+
+async function poll() {
+  if (!_sid) return;
+  try {
+    const r = await fetch(`/api/agent/status/${_sid}`);
+    const d = await r.json();
+    if (!d.success) return;
+
+    document.getElementById('feedLiveBadge').style.display =
+      d.status === 'running' ? '' : 'none';
+
+    // Update status card
+    showStatus(d.target, d.status, d.iteration, d.max_iterations);
+
+    // Append new log entries
+    const log = d.log || [];
+    for (let i = _knownLogLen; i < log.length; i++) {
+      const entry = log[i];
+      const match = entry.match(/^\[iter \d+\] (\w+): (.*)$/s);
+      if (match) feedAdd(match[1], match[1].replace('_',' ').toUpperCase(), match[2]);
+      else feedAdd('info', 'INFO', entry);
+    }
+    _knownLogLen = log.length;
+
+    // Render new findings from result
+    const result = d.result;
+    if (result && result.findings) {
+      const findings = result.findings;
+      for (let i = _knownFindings; i < findings.length; i++) {
+        renderFinding(findings[i]);
+      }
+      _knownFindings = findings.length;
+      document.getElementById('findingsCount').textContent = findings.length;
+      if (findings.length) document.getElementById('findingsEmpty').style.display = 'none';
+    }
+
+    if (d.status !== 'running') {
+      stopPoll();
+      resetUI();
+      if (result) {
+        const dur = result.duration_sec ? `${result.duration_sec.toFixed(1)}s` : '';
+        feedAdd('done', 'DONE', `${result.stopped_reason} — ${result.iterations_used} iterations${dur ? ' in '+dur : ''}`);
+        if (result.errors && result.errors.length) {
+          result.errors.forEach(e => feedAdd('info', 'WARN', e));
+        }
+        document.getElementById('statusDuration').innerHTML =
+          `<i class="bi bi-stopwatch" style="margin-right:4px;"></i>${dur}`;
+      }
+      loadSessions();
+    }
+  } catch(e) { /* network hiccup */ }
+}
+
+// ── Status card ────────────────────────────────────────────────────
+function showStatus(target, status, iter, maxIter) {
+  const badge = document.getElementById('statusBadge');
+  badge.className = `ag-status ${status}`;
+  const icons = { running:'<i class="bi bi-broadcast pulse"></i>', done:'<i class="bi bi-check-circle-fill"></i>',
+                  error:'<i class="bi bi-x-circle-fill"></i>', stopped:'<i class="bi bi-stop-circle"></i>', idle:'<i class="bi bi-circle"></i>' };
+  badge.innerHTML = (icons[status]||'') + ' ' + status.charAt(0).toUpperCase()+status.slice(1);
+  document.getElementById('statusIter').textContent = `${iter} / ${maxIter}`;
+  document.getElementById('statusTarget').textContent = target || '—';
+  const pct = maxIter ? Math.round(iter/maxIter*100) : 0;
+  document.getElementById('progressBar').style.width = pct + '%';
+}
+
+// ── Feed helpers ───────────────────────────────────────────────────
+function clearFeed() {
+  const f = document.getElementById('agFeed');
+  f.innerHTML = '';
+  _knownLogLen = 0;
+  document.getElementById('feedEmpty') && (document.getElementById('feedEmpty').remove());
+}
+function feedAdd(type, label, text) {
+  const f = document.getElementById('agFeed');
+  const div = document.createElement('div');
+  div.className = `ag-feed-item ${type}`;
+  div.innerHTML = `<div class="ag-feed-action">${escHtml(label)}</div>`
+                + `<div class="ag-feed-text">${escHtml(text||'')}</div>`;
+  f.appendChild(div);
+  f.scrollTop = f.scrollHeight;
+}
+
+// ── Findings helpers ───────────────────────────────────────────────
+function clearFindings() {
+  document.getElementById('findingsList').innerHTML =
+    '<div class="ag-empty" id="findingsEmpty"><i class="bi bi-shield-check"></i>Confirmed findings will appear here</div>';
+  document.getElementById('findingsCount').textContent = '0';
+  _knownFindings = 0;
+}
+function renderFinding(f) {
+  const sev = f.severity || 'info';
+  const exploited = f.exploited;
+  const el = document.createElement('div');
+  el.className = 'ag-finding';
+  el.innerHTML = `
+    <span class="ag-finding-sev sev-${sev}">${escHtml(sev)}</span>
+    <div class="ag-finding-body">
+      <div class="ag-finding-title">${escHtml(f.title)}</div>
+      <div class="ag-finding-url">${escHtml(f.url)}</div>
+      ${f.description ? `<div class="ag-finding-desc">${escHtml(f.description)}</div>` : ''}
+    </div>
+    <span class="ag-finding-badge ${exploited?'badge-exploited':'badge-unexploited'}">
+      ${exploited ? '<i class="bi bi-lightning-fill"></i> Exploited' : 'Confirmed'}
+    </span>`;
+  document.getElementById('findingsList').appendChild(el);
+}
+
+// ── Session history ────────────────────────────────────────────────
+async function loadSessions() {
+  try {
+    const r = await fetch('/api/agent/sessions');
+    const d = await r.json();
+    if (!d.success) return;
+    _sessions = d.sessions;
+    renderSessions();
+  } catch(e) {}
+}
+function renderSessions() {
+  const list = document.getElementById('sessionList');
+  if (!_sessions.length) {
+    list.innerHTML = '<div class="ag-empty"><i class="bi bi-clock"></i>No sessions yet</div>';
+    return;
+  }
+  list.innerHTML = '';
+  _sessions.slice(0, 20).forEach(s => {
+    const div = document.createElement('div');
+    div.className = `ag-session-row${_sid === s.session_id ? ' active-session' : ''}`;
+    const findings = s.result ? s.result.findings.length : 0;
+    const dur = s.result ? `${s.result.duration_sec.toFixed(0)}s` : '—';
+    div.innerHTML = `
+      <span class="ag-status ${s.status}" style="flex-shrink:0;font-size:10px;padding:2px 7px;">${s.status}</span>
+      <span class="ag-session-target">${escHtml(s.target)}</span>
+      <span class="ag-session-meta">${findings} findings · ${dur}</span>`;
+    div.onclick = () => loadSession(s.session_id);
+    list.appendChild(div);
+  });
+}
+async function loadSession(sid) {
+  try {
+    const r = await fetch(`/api/agent/status/${sid}`);
+    const d = await r.json();
+    if (!d.success) return;
+    _sid = sid;
+    _knownLogLen = 0;
+    _knownFindings = 0;
+    clearFeed();
+    clearFindings();
+    document.getElementById('statusCard').style.display = '';
+    showStatus(d.target, d.status, d.iteration, d.max_iterations);
+
+    // Replay log
+    (d.log||[]).forEach(entry => {
+      const match = entry.match(/^\[iter \d+\] (\w+): (.*)$/s);
+      if (match) feedAdd(match[1], match[1].replace('_',' ').toUpperCase(), match[2]);
+      else feedAdd('info', 'INFO', entry);
+    });
+    _knownLogLen = (d.log||[]).length;
+
+    // Replay findings
+    const result = d.result;
+    if (result && result.findings) {
+      result.findings.forEach(f => renderFinding(f));
+      _knownFindings = result.findings.length;
+      document.getElementById('findingsCount').textContent = result.findings.length;
+      if (result.findings.length) {
+        const el = document.getElementById('findingsEmpty');
+        if (el) el.style.display = 'none';
+      }
+      if (result.stopped_reason) {
+        const dur = result.duration_sec ? `${result.duration_sec.toFixed(1)}s` : '';
+        feedAdd('done', 'DONE', `${result.stopped_reason} — ${result.iterations_used} iterations${dur?' in '+dur:''}`);
+      }
+    }
+    renderSessions();
+
+    // Resume polling if still running
+    if (d.status === 'running') {
+      document.getElementById('feedLiveBadge').style.display = '';
+      document.getElementById('btnStop').style.display = '';
+      document.getElementById('btnRun').disabled = true;
+      startPoll();
+    }
+  } catch(e) {}
+}
+
+// ── Utilities ──────────────────────────────────────────────────────
+function escHtml(str) {
+  if (!str) return '';
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ── Init ───────────────────────────────────────────────────────────
+loadSessions();
+</script>
+{% endblock %}

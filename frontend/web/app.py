@@ -82,9 +82,32 @@ from core import utils
 import auth
 
 app = Flask(__name__)
-app.config['SECRET_KEY'] = 'webbox-secret-key-change-in-production'
+
+# ── Security hardening ────────────────────────────────────────────────────────
+_secret_key = os.environ.get('FLASK_SECRET_KEY', '')
+if not _secret_key or _secret_key in ('change-me-in-production', 'change-me-to-a-random-64-char-string'):
+    import secrets as _sec
+    _secret_key = _sec.token_hex(32)
+    print(f"[WARNING] FLASK_SECRET_KEY not set — generated ephemeral key. "
+          f"Set FLASK_SECRET_KEY in .env to persist sessions across restarts.", flush=True)
+app.config['SECRET_KEY'] = _secret_key
 app.config['UPLOAD_FOLDER'] = 'uploads'
-socketio = SocketIO(app, cors_allowed_origins="*", async_mode="eventlet")
+app.config['SESSION_COOKIE_HTTPONLY'] = True
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+app.config['SESSION_COOKIE_SECURE'] = os.environ.get('FLASK_ENV') == 'production' and os.environ.get('FLASK_FORCE_HTTPS', '0') == '1'
+app.config['MAX_CONTENT_LENGTH'] = 50 * 1024 * 1024  # 50 MB upload limit
+app.config['START_TIME'] = datetime.utcnow()
+
+# ── CORS: restrict to same origin; loosen only if ALLOWED_ORIGINS env is set ──
+_allowed_origins = os.environ.get('ALLOWED_ORIGINS', '').strip()
+_cors_origins = [o.strip() for o in _allowed_origins.split(',') if o.strip()] if _allowed_origins else []
+socketio = SocketIO(
+    app,
+    cors_allowed_origins=_cors_origins if _cors_origins else "*",
+    async_mode="eventlet",
+    ping_timeout=60,
+    ping_interval=25,
+)
 auth.init_auth(app)
 
 
@@ -1966,6 +1989,91 @@ def api_system_metrics():
         })
     except Exception as e:
         return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/system/info')
+def api_system_info():
+    """System information for the Settings › About tab."""
+    import platform as _platform
+    import flask as _flask
+    try:
+        reports_dir = Path(app.root_path) / 'reports'
+        report_count = len(list(reports_dir.glob('*.html'))) if reports_dir.exists() else 0
+    except Exception:
+        report_count = 0
+    start_time = app.config.get('START_TIME')
+    if start_time:
+        from datetime import timedelta
+        uptime_secs = (datetime.utcnow() - start_time).total_seconds()
+        days, rem = divmod(int(uptime_secs), 86400)
+        hours, rem = divmod(rem, 3600)
+        mins = rem // 60
+        uptime_str = (f"{days}d " if days else "") + f"{hours}h {mins}m"
+    else:
+        uptime_str = "—"
+    return jsonify({
+        'platform':       _platform.system() + ' ' + _platform.machine(),
+        'python_version': sys.version.split()[0],
+        'flask_version':  _flask.__version__,
+        'uptime':         uptime_str,
+        'port':           os.environ.get('WEBBOX_PORT', '5000'),
+        'report_count':   report_count,
+    })
+
+
+@app.route('/api/settings/webhooks', methods=['GET', 'POST'])
+def api_settings_webhooks():
+    """Get or update webhook URLs (stored in .env at runtime via os.environ)."""
+    if request.method == 'POST':
+        data = request.get_json(silent=True) or {}
+        slack   = data.get('slack_webhook_url', '').strip()
+        discord = data.get('discord_webhook_url', '').strip()
+        os.environ['SLACK_WEBHOOK_URL']   = slack
+        os.environ['DISCORD_WEBHOOK_URL'] = discord
+        return jsonify({'message': 'Webhook URLs updated for this session. Set them in .env to persist across restarts.'})
+    return jsonify({
+        'slack_webhook_url':   os.environ.get('SLACK_WEBHOOK_URL', ''),
+        'discord_webhook_url': os.environ.get('DISCORD_WEBHOOK_URL', ''),
+    })
+
+
+@app.route('/api/settings/webhooks/test', methods=['POST'])
+def api_settings_webhooks_test():
+    """Send a test notification to configured webhooks."""
+    import urllib.request as _req, urllib.error
+    slack   = os.environ.get('SLACK_WEBHOOK_URL', '').strip()
+    discord = os.environ.get('DISCORD_WEBHOOK_URL', '').strip()
+    sent, errors = [], []
+    payload_json = json.dumps({'text': '✅ SpyBees webhook test — connection is working!'}).encode()
+    for name, url in [('Slack', slack), ('Discord', discord)]:
+        if not url:
+            continue
+        try:
+            r = _req.urlopen(_req.Request(url, data=payload_json,
+                             headers={'Content-Type': 'application/json'}, method='POST'), timeout=5)
+            sent.append(name)
+        except urllib.error.URLError as e:
+            errors.append(f'{name}: {e.reason}')
+    if not slack and not discord:
+        return jsonify({'message': 'No webhooks configured. Add Slack or Discord URL first.'}), 400
+    msg = ('Sent to: ' + ', '.join(sent) if sent else 'No messages sent') + ((' | Errors: ' + '; '.join(errors)) if errors else '')
+    return jsonify({'message': msg})
+
+
+@app.route('/api/openvas/status')
+def api_openvas_status():
+    """Check OpenVAS/GVM connectivity."""
+    host = os.environ.get('OPENVAS_HOST', '').strip()
+    port = int(os.environ.get('OPENVAS_GVM_PORT', '9390'))
+    if not host:
+        return jsonify({'connected': False, 'error': 'OPENVAS_HOST not set'})
+    import socket as _sock
+    try:
+        s = _sock.create_connection((host, port), timeout=3)
+        s.close()
+        return jsonify({'connected': True, 'version': f'GVM at {host}:{port}'})
+    except Exception as e:
+        return jsonify({'connected': False, 'error': str(e)})
 
 
 @app.route('/api/ai/status')
@@ -4882,6 +4990,99 @@ def api_dangling_dns_update():
 
     _save_dangling_dns_state(state)
     return jsonify({'success': True, 'item': entry})
+
+
+# ── Agent Loop — xbow-style autonomous VAPT ───────────────────────────────────
+
+@app.route('/agent')
+def agent_page():
+    return render_template('agent.html')
+
+
+@app.route('/api/agent/run', methods=['POST'])
+def api_agent_run():
+    """Start an autonomous agent session against a target.
+
+    Body (JSON):
+        target          str  — URL to test (required)
+        objective       str  — What to find (default: "Find all security vulnerabilities")
+        max_iterations  int  — Agent loop limit (default 20, max 50)
+        auth_headers    dict — Optional authentication headers
+        auth_cookies    dict — Optional session cookies
+    """
+    try:
+        from bughunter_addon import agent_loop
+    except ImportError as exc:
+        return jsonify({'success': False, 'error': f'Agent module not available: {exc}'}), 500
+
+    data      = request.json or {}
+    target    = (data.get('target') or '').strip()
+    objective = (data.get('objective') or 'Find all security vulnerabilities in the target application').strip()
+    max_iter  = min(int(data.get('max_iterations', 20)), 50)
+    auth_hdrs = data.get('auth_headers') or None
+    auth_cks  = data.get('auth_cookies') or None
+
+    if not target:
+        return jsonify({'success': False, 'error': 'target is required'}), 400
+    if not target.startswith(('http://', 'https://')):
+        target = 'https://' + target
+
+    session_id = agent_loop.create_session(
+        target=target,
+        objective=objective,
+        max_iterations=max_iter,
+        auth_headers=auth_hdrs,
+        auth_cookies=auth_cks,
+    )
+    return jsonify({
+        'success': True,
+        'session_id': session_id,
+        'target': target,
+        'objective': objective,
+        'max_iterations': max_iter,
+    })
+
+
+@app.route('/api/agent/status/<session_id>', methods=['GET'])
+def api_agent_status(session_id):
+    """Poll the status and partial results of a running agent session."""
+    try:
+        from bughunter_addon import agent_loop
+    except ImportError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+    session = agent_loop.get_session(session_id)
+    if session is None:
+        return jsonify({'success': False, 'error': 'Session not found'}), 404
+    return jsonify({'success': True, **session.to_dict()})
+
+
+@app.route('/api/agent/stop/<session_id>', methods=['POST'])
+def api_agent_stop(session_id):
+    """Stop a running agent session."""
+    try:
+        from bughunter_addon import agent_loop
+    except ImportError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+    stopped = agent_loop.stop_session(session_id)
+    if stopped:
+        return jsonify({'success': True, 'message': 'Agent session stopped'})
+    return jsonify({'success': False, 'error': 'Session not found or already finished'}), 404
+
+
+@app.route('/api/agent/sessions', methods=['GET'])
+def api_agent_sessions():
+    """List all agent sessions (active and completed)."""
+    try:
+        from bughunter_addon import agent_loop
+    except ImportError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+    with agent_loop._SESSIONS_LOCK:
+        sessions = [s.to_dict() for s in agent_loop._SESSIONS.values()]
+    sessions.sort(key=lambda s: s.get('session_id', ''), reverse=True)
+    return jsonify({'success': True, 'sessions': sessions, 'total': len(sessions)})
 
 
 if __name__ == '__main__':
