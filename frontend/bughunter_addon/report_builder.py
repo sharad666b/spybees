@@ -39,6 +39,28 @@ CVSS_MAP = {
     "info":     "N/A",
 }
 
+# OWASP Top 10 2021 + CWE primary mapping, keyed by normalised vuln_type.
+# Used to tag every finding for compliance reports (PCI DSS / ISO 27001 /
+# SOC 2 all require OWASP/CWE references on each finding).
+OWASP_MAP = {
+    "sqli":         {"owasp": "A03:2021 — Injection", "cwe": "CWE-89"},
+    "xss":          {"owasp": "A03:2021 — Injection", "cwe": "CWE-79"},
+    "lfi":          {"owasp": "A01:2021 — Broken Access Control", "cwe": "CWE-22"},
+    "path_traversal": {"owasp": "A01:2021 — Broken Access Control", "cwe": "CWE-22"},
+    "rce":          {"owasp": "A03:2021 — Injection", "cwe": "CWE-78"},
+    "command_injection": {"owasp": "A03:2021 — Injection", "cwe": "CWE-78"},
+    "auth_bypass":  {"owasp": "A07:2021 — Identification and Authentication Failures", "cwe": "CWE-287"},
+    "idor":         {"owasp": "A01:2021 — Broken Access Control", "cwe": "CWE-639"},
+    "misconfig":    {"owasp": "A05:2021 — Security Misconfiguration", "cwe": "CWE-16"},
+    "brute":        {"owasp": "A07:2021 — Identification and Authentication Failures", "cwe": "CWE-307"},
+    "ssrf":         {"owasp": "A10:2021 — Server-Side Request Forgery", "cwe": "CWE-918"},
+    "xxe":          {"owasp": "A05:2021 — Security Misconfiguration", "cwe": "CWE-611"},
+    "csrf":         {"owasp": "A01:2021 — Broken Access Control", "cwe": "CWE-352"},
+    "redirect":     {"owasp": "A01:2021 — Broken Access Control", "cwe": "CWE-601"},
+    "unknown":      {"owasp": "A04:2021 — Insecure Design", "cwe": "CWE-693"},
+}
+
+
 REMEDIATION_MAP = {
     "sqli":        "Use parameterised queries / prepared statements. Never concatenate user input into SQL. Apply least-privilege DB accounts.",
     "xss":         "HTML-encode all user-controlled output. Use Content-Security-Policy headers. Avoid innerHTML; use textContent.",
@@ -232,12 +254,15 @@ def _enrich_findings(findings: List[Dict]) -> List[Dict]:
             f["severity"] = "medium"
         f["severity"] = f["severity"].lower()
         technique = f.get("vuln_type", f.get("_vector", "unknown")).lower()
+        canonical = _normalise_technique(technique)
         f.setdefault("remediation", REMEDIATION_MAP.get(
-            _normalise_technique(technique),
-            REMEDIATION_MAP["unknown"],
+            canonical, REMEDIATION_MAP["unknown"],
         ))
         f.setdefault("cvss_range", CVSS_MAP.get(f["severity"], "N/A"))
         f.setdefault("poc_command", _build_poc(f))
+        owasp_cwe = OWASP_MAP.get(canonical, OWASP_MAP["unknown"])
+        f.setdefault("owasp", owasp_cwe["owasp"])
+        f.setdefault("cwe",   owasp_cwe["cwe"])
         out.append(f)
     return out
 
@@ -316,7 +341,27 @@ def _build_poc(f: Dict) -> str:
     return f"curl -s -i {quoted(url)}{' -b ' + quoted(cookie) if cookie else ''}"
 
 
+_ALIAS_TO_CANONICAL = {
+    "path_traversal":    "lfi",
+    "directory_traversal": "lfi",
+    "file_inclusion":    "lfi",
+    "command_injection": "rce",
+    "code_execution":    "rce",
+    "sql_injection":     "sqli",
+    "sql injection":     "sqli",
+    "cross-site scripting": "xss",
+    "open_redirect":     "redirect",
+}
+
+
 def _normalise_technique(tech: str) -> str:
+    tech = (tech or "").lower().strip()
+    # Exact alias hit first
+    if tech in _ALIAS_TO_CANONICAL:
+        return _ALIAS_TO_CANONICAL[tech]
+    for alias, canonical in _ALIAS_TO_CANONICAL.items():
+        if alias in tech:
+            return canonical
     for key in REMEDIATION_MAP:
         if key in tech:
             return key
@@ -395,6 +440,10 @@ def _findings_section(findings: List[Dict], confirmed_section: bool = False) -> 
         technique = f.get("_vector", f.get("vuln_type", ""))
         poc_cmd = f.get("poc_command", "")
         exploited = f.get("exploited", False)
+        owasp = f.get("owasp", "")
+        cwe = f.get("cwe", "")
+        fp_conf = f.get("fp_confidence", "")
+        fp_reason = f.get("fp_reasoning", "")
         border_cls = "confirmed-border" if confirmed_section else ""
 
         status_badge = (
@@ -422,8 +471,14 @@ def _findings_section(findings: List[Dict], confirmed_section: bool = False) -> 
     {f'<p class="label">Description</p><p>{esc(desc)}</p>' if desc else ''}
     {f'<p class="label">Evidence</p><p><code>{esc(evidence)}</code></p>' if evidence else ''}
     {poc_block}
-    <p class="label">CVSS Range</p><p>{esc(cvss)}</p>
+    <div style="display:flex;gap:24px;flex-wrap:wrap;margin-top:6px">
+      <div><p class="label">CVSS Range</p><p>{esc(cvss)}</p></div>
+      {f'<div><p class="label">OWASP</p><p>{esc(owasp)}</p></div>' if owasp else ''}
+      {f'<div><p class="label">CWE</p><p>{esc(cwe)}</p></div>' if cwe else ''}
+      {f'<div><p class="label">LLM Confidence</p><p>{esc(fp_conf)}</p></div>' if fp_conf else ''}
+    </div>
     {f'<p class="label">Technique</p><p>{esc(technique)}</p>' if technique else ''}
+    {f'<p class="label">Reviewer note</p><p>{esc(fp_reason)}</p>' if fp_reason else ''}
     {f'<div class="remediation"><strong>Remediation:</strong> {esc(remediation)}</div>' if remediation else ''}
   </div>
 </div>""")
