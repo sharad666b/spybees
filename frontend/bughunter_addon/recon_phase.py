@@ -31,6 +31,7 @@ class TargetProfile:
     errors: List[str] = field(default_factory=list)
     duration_sec: float = 0.0
     known_cves: List[Dict] = field(default_factory=list)
+    api_endpoints: List[Dict] = field(default_factory=list)
 
     def to_llm_summary(self, max_len: int = 3000) -> str:
         lines = [f"TARGET: {self.target}", ""]
@@ -68,6 +69,18 @@ class TargetProfile:
             lines.append(f"DISCOVERED PATHS ({len(self.ffuf_paths)} total):")
             for path in self.ffuf_paths[:30]:
                 lines.append(f"  {path}")
+            lines.append("")
+
+        if self.api_endpoints:
+            lines.append("API ENDPOINTS (test these for OWASP API Top 10):")
+            for h in self.api_endpoints[:10]:
+                extra = ""
+                if h.get("endpoint_count"):
+                    extra = f" ({h['endpoint_count']} paths)"
+                if h.get("introspection", {}).get("exposed"):
+                    extra = " (GraphQL introspection ENABLED)"
+                lines.append(f"  [{h.get('kind','?')}] {h.get('url','')} "
+                             f"status={h.get('status','?')}{extra}")
             lines.append("")
 
         if self.errors:
@@ -249,6 +262,23 @@ def run_recon(
                   f"— {', '.join(c['cve'] for c in profile.known_cves[:5])}")
     except Exception as exc:
         _emit(on_progress, f"cve-lookup error: {exc}")
+
+    # ── Phase 6: API surface discovery ───────────────────────────────────
+    try:
+        from .api_scanner import discover_api
+        from .http_agent import HttpSession
+        api_sess = HttpSession(timeout=10.0)
+        if auth_cookies:
+            for k, v in auth_cookies.items():
+                api_sess.set_cookie(k, v)
+        api_disc = discover_api(target, api_sess)
+        profile.api_endpoints = api_disc.get("hits", [])
+        if profile.api_endpoints:
+            _emit(on_progress,
+                  f"api-discovery: {len(profile.api_endpoints)} endpoint(s) — "
+                  f"{', '.join(h.get('kind','?') for h in profile.api_endpoints[:5])}")
+    except Exception as exc:
+        _emit(on_progress, f"api-discovery error: {exc}")
 
     profile.duration_sec = round(time.time() - t0, 1)
     _emit(on_progress, f"recon complete in {profile.duration_sec}s — "
