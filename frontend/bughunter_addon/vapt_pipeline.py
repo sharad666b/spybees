@@ -133,6 +133,7 @@ class VaptCampaign:
     auth_cookies_snapshot: Dict[str, str] = field(default_factory=dict)
     auth_flow: Optional[Dict[str, Any]] = None
     executive_summary: str = ""
+    trend_diff: Optional[Dict[str, Any]] = None
     _stop_event: threading.Event = field(default_factory=threading.Event, compare=False, repr=False)
 
     @property
@@ -762,6 +763,21 @@ def _build_and_save_report(campaign: VaptCampaign) -> None:
             )
     except Exception as exc:
         log.error("[pipeline] FP filter stage failed: %s", exc)
+
+    # Trend diff against prior stored campaigns on the same target(s)
+    try:
+        from .trend_diff import compute_diff
+        campaign.trend_diff = compute_diff(campaign)
+        if campaign.trend_diff.get("baseline_id"):
+            s = campaign.trend_diff["summary"]
+            for ct in campaign.targets:
+                ct.emit(
+                    f"trend: baseline={campaign.trend_diff['baseline_id'][:8]} "
+                    f"new={s['new']} fixed={s['fixed']} persistent={s['persistent']}"
+                )
+                break
+    except Exception as exc:
+        log.error("[pipeline] trend diff failed: %s", exc)
 
     # Executive summary — single LLM call after FP filter so the summary
     # reflects the final confirmed set (not the raw agent output).

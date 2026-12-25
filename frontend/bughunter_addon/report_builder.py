@@ -247,6 +247,7 @@ def build_json_report(campaign: Any) -> Dict:
         "suspected_findings": suspected,
         "findings":           findings,  # kept for backward compatibility
         "executive_summary":  getattr(campaign, "executive_summary", "") or "",
+        "trend_diff":         getattr(campaign, "trend_diff", None) or None,
     }
 
 
@@ -273,6 +274,14 @@ def build_html_report(campaign: Any) -> str:
     critical_high = sev_counts.get("critical", 0) + sev_counts.get("high", 0)
     exec_summary = getattr(campaign, "executive_summary", "") or ""
     exec_html = _render_exec_summary(exec_summary)
+    trend = getattr(campaign, "trend_diff", None) or None
+    trend_html = ""
+    if trend and trend.get("baseline_id"):
+        try:
+            from .trend_diff import diff_prompt_section
+            trend_html = diff_prompt_section(trend)
+        except Exception:
+            trend_html = ""
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -354,6 +363,8 @@ def build_html_report(campaign: Any) -> str:
   </div>
 
   {exec_html}
+
+  {trend_html}
 
   <h2>Severity Distribution</h2>
   {summary_bars}
