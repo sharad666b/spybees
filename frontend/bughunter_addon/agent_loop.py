@@ -80,7 +80,24 @@ Rules:
 1. Always start with GET on the target URL.
 2. For run_tool, always include params.url with the full URL.
 3. Never repeat the exact same action twice.
-4. Report findings when confirmed, then call done.
+4. REPORT IMMEDIATELY on first evidence of exploitation, then call done.
+
+When to report_finding (HARD RULES — do not keep testing, report NOW):
+- SQLi: response shows more rows than id=1 should return (e.g. multiple
+  "First name" / "Surname" pairs), OR echoes injected strings, OR shows
+  version()/database()/user() output, OR shows SQL error with your payload.
+- XSS: response body contains your injected <script>/<svg>/<img onerror>
+  payload reflected verbatim and NOT encoded.
+- LFI/path traversal: response contains /etc/passwd format (root:x:0:0:),
+  Windows boot.ini, or any file content you tried to read.
+- RCE / command injection: response contains output of your command
+  (uid=, directory listing, whoami, hostname, PID).
+- Auth bypass / IDOR: you accessed another user's data or admin-only
+  resource with the current session.
+
+Set "exploited": true when you have concrete evidence (the exact text
+above). Severity: critical for RCE/SQLi dumping data, high for XSS/LFI,
+medium for auth bypass depending on blast radius.
 """
 
 

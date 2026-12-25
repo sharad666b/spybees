@@ -40,6 +40,11 @@ SIGNATURES: Dict[str, Dict] = {
             r"sysobjects",
             r"@@version",
             r"mysql.*version",
+            # UNION-SELECT style data extraction: version/user/host leak
+            r"\b[0-9]+\.[0-9]+\.[0-9]+-\w+",         # mysql version string
+            r"[0-9a-f]{32,}",                         # md5/sha hash in output
+            # DVWA / generic "multiple rows extracted" pattern
+            r"(?:ID:\s*\S+\s+)?First name:\s*\S+\s+Surname:\s*\S+[\s\S]{0,200}First name:\s*\S+\s+Surname:\s*\S+",
         ],
     },
     "xss": {
