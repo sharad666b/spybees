@@ -20,6 +20,20 @@ import re
 import threading
 import time
 import uuid
+
+from . import campaign_store as _store
+
+# On webbox startup, any campaign left as running/queued in the DB is orphaned
+# (its background thread is gone). Mark as error so the UI isn't stuck on
+# "running" forever.
+try:
+    _orphaned = _store.mark_orphaned_running_as_error()
+    if _orphaned:
+        logging.getLogger("vapt_pipeline").info(
+            "[pipeline] marked %d orphaned running campaigns as error", _orphaned,
+        )
+except Exception:
+    pass
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -242,18 +256,40 @@ def get_campaign(campaign_id: str) -> Optional[VaptCampaign]:
 
 
 def list_campaigns() -> List[Dict]:
+    """Merge in-memory running campaigns with persisted history, newest first."""
     with _lock:
-        return [
-            {
+        live = {
+            c.campaign_id: {
                 "campaign_id": c.campaign_id,
                 "status": c.status,
                 "targets": len(c.targets),
                 "findings": len(c.all_findings),
+                "exploited_count": sum(1 for f in c.all_findings if f.get("exploited")),
                 "created_at": c.created_at,
                 "duration_sec": c.total_duration_sec,
+                "source": "memory",
             }
             for c in _campaigns.values()
-        ]
+        }
+    merged = dict(live)
+    for row in _store.list_stored_campaigns(limit=200):
+        cid = row["campaign_id"]
+        if cid in merged:
+            continue  # live is authoritative
+        merged[cid] = {
+            "campaign_id":     cid,
+            "status":          row["status"],
+            "targets":         row.get("target_count") or 0,
+            "findings":        row.get("total_findings") or 0,
+            "exploited_count": row.get("exploited_count") or 0,
+            "created_at":      row["created_at"],
+            "duration_sec":    (row["completed_at"] - row["created_at"]) if row["completed_at"] else 0,
+            "source":          "store",
+            "report_html":     row.get("report_html"),
+            "report_json":     row.get("report_json"),
+        }
+    out = sorted(merged.values(), key=lambda r: r["created_at"], reverse=True)
+    return out
 
 
 def stop_campaign(campaign_id: str) -> bool:
@@ -317,17 +353,24 @@ def _run_campaign(campaign_id: str, opts: Dict) -> None:
             for ct in campaign.targets:
                 ct.emit(f"auth handshake ERROR: {exc}")
 
+    _store.save_campaign(campaign)  # initial row
+
     try:
         for ct in campaign.targets:
             if campaign._stop_event.is_set():
                 ct.status = TargetStatus.STOPPED
                 continue
             _process_target(campaign, ct, auth_cookies, max_vectors, max_iters, ffuf_wordlist)
+            _store.save_target(campaign.campaign_id, ct)
+            _store.save_findings(campaign.campaign_id, ct.target, ct.all_findings)
 
         # Build report after all targets done
         if not campaign._stop_event.is_set():
             _build_and_save_report(campaign)
             campaign.status = CampaignStatus.DONE
+            # Re-persist per-target findings after PoC validation has mutated them
+            for ct in campaign.targets:
+                _store.save_findings(campaign.campaign_id, ct.target, ct.all_findings)
         else:
             campaign.status = CampaignStatus.STOPPED
 
@@ -339,6 +382,7 @@ def _run_campaign(campaign_id: str, opts: Dict) -> None:
                 ct.status = TargetStatus.ERROR
                 ct.error = str(exc)
 
+    _store.save_campaign(campaign)  # final state
     log.info("[pipeline] campaign %s finished: %s, %d findings",
              campaign_id, campaign.status, len(campaign.all_findings))
 
