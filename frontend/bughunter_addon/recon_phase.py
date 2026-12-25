@@ -30,6 +30,7 @@ class TargetProfile:
     raw: Dict[str, Any] = field(default_factory=dict)
     errors: List[str] = field(default_factory=list)
     duration_sec: float = 0.0
+    known_cves: List[Dict] = field(default_factory=list)
 
     def to_llm_summary(self, max_len: int = 3000) -> str:
         lines = [f"TARGET: {self.target}", ""]
@@ -43,6 +44,17 @@ class TargetProfile:
 
         if self.technologies:
             lines.append(f"TECHNOLOGIES: {', '.join(self.technologies[:15])}")
+            lines.append("")
+
+        if self.known_cves:
+            lines.append("KNOWN CVEs FOR DETECTED TECH (prioritise these):")
+            for c in self.known_cves[:10]:
+                lines.append(
+                    f"  [{c.get('severity','?').upper()}] {c.get('cve','')} "
+                    f"on '{c.get('matched','')}' — {c.get('summary','')}"
+                )
+                if c.get("exploit_hint"):
+                    lines.append(f"    hint: {c['exploit_hint'][:200]}")
             lines.append("")
 
         if self.nuclei_findings:
@@ -227,12 +239,24 @@ def run_recon(
         profile.errors.append(f"ffuf: {exc}")
         _emit(on_progress, f"ffuf error: {exc}")
 
+    # ── Phase 5: fingerprint → known CVEs ────────────────────────────────
+    try:
+        from .cve_lookup import lookup_cves
+        profile.known_cves = lookup_cves(profile.technologies, profile.open_ports)
+        if profile.known_cves:
+            _emit(on_progress,
+                  f"cve-lookup: {len(profile.known_cves)} known CVE(s) match "
+                  f"— {', '.join(c['cve'] for c in profile.known_cves[:5])}")
+    except Exception as exc:
+        _emit(on_progress, f"cve-lookup error: {exc}")
+
     profile.duration_sec = round(time.time() - t0, 1)
     _emit(on_progress, f"recon complete in {profile.duration_sec}s — "
                        f"{len(profile.open_ports)} ports, "
                        f"{len(profile.technologies)} techs, "
                        f"{len(profile.nuclei_findings)} nuclei findings, "
-                       f"{len(profile.ffuf_paths)} paths")
+                       f"{len(profile.ffuf_paths)} paths, "
+                       f"{len(profile.known_cves)} known CVEs")
     return profile
 
 
