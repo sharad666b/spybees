@@ -39,11 +39,40 @@ _MAX_BODY = 32768
 _REPLAY_TIMEOUT = 15.0
 
 
+_TYPE_ALIASES = {
+    "sqli": ("sqli", "sql injection", "sql-injection", "sql_injection", "union", "sqlinject"),
+    "xss": ("xss", "cross-site scripting", "cross_site_scripting"),
+    "lfi": ("lfi", "local file inclusion", "file inclusion", "path traversal", "path_traversal", "directory traversal"),
+    "rce": ("rce", "remote code execution", "command injection", "command_injection"),
+    "ssrf": ("ssrf", "server-side request forgery"),
+    "auth_bypass": ("auth_bypass", "auth bypass", "authentication bypass", "idor"),
+}
+
+
+def _type_matches(claimed: str, detected: list) -> bool:
+    """Lenient matching: 'SQL Injection (UNION)' matches detected sqli."""
+    claimed_l = (claimed or "").lower()
+    for d in detected:
+        d_l = d.lower()
+        if d_l == claimed_l:
+            return True
+        for canonical, aliases in _TYPE_ALIASES.items():
+            if d_l == canonical and any(a in claimed_l for a in aliases):
+                return True
+    return False
+
+
 def validate_finding(
     finding: Dict[str, Any],
     auth_cookies: Optional[Dict[str, str]] = None,
+    auth_flow: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Re-run a finding's PoC, update its status. Returns the finding."""
+    """Re-run a finding's PoC, update its status. Returns the finding.
+
+    auth_flow (optional): if given and the replay gets redirected to login,
+    we re-handshake and retry once — fixes stale-session demotion when
+    DVWA/PHP has rotated PHPSESSID during attack.
+    """
     claimed_type = (finding.get("vuln_type") or "").lower()
     url = finding.get("url") or ""
     poc = finding.get("poc_command") or ""
@@ -61,6 +90,17 @@ def validate_finding(
         else:
             # curl / unknown → just replay the URL and inspect body
             result = _validate_via_http(url, claimed_type, auth_cookies)
+            # Retry with fresh handshake if session was stale
+            if result["status"] == "demoted" and "no signature match" in result.get("evidence", "") and auth_flow:
+                from .http_agent import login_handshake
+                fresh = login_handshake(
+                    login_url=auth_flow["login_url"],
+                    username=auth_flow.get("username", ""),
+                    password=auth_flow.get("password", ""),
+                    csrf_field=auth_flow.get("csrf_field"),
+                )
+                if fresh.get("success"):
+                    result = _validate_via_http(url, claimed_type, fresh["cookies"])
     except Exception as exc:
         log.exception("[poc_validator] exception validating %s", url)
         result = {
@@ -106,10 +146,10 @@ def _validate_via_http(
             "evidence": f"HTTP {tx.status_code}, no signature match on replay",
             "detected_types": [],
         }
-    if claimed_type and claimed_type in detected_types:
+    if claimed_type and _type_matches(claimed_type, detected_types):
         return {
             "status": "confirmed",
-            "evidence": f"signature {claimed_type} matched on replay ({len(hits)} hits)",
+            "evidence": f"signature match on replay (claimed={claimed_type}, detected={detected_types})",
             "detected_types": detected_types,
         }
     # Some signature hit but not the claimed one → misclassification
@@ -191,6 +231,7 @@ def validate_findings(
     findings: list,
     auth_cookies: Optional[Dict[str, str]] = None,
     on_progress: Optional[Any] = None,
+    auth_flow: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, int]:
     """Validate a list of findings in place. Returns a counts summary."""
     counts = {"confirmed": 0, "demoted": 0, "inconclusive": 0, "skipped": 0}
@@ -200,7 +241,7 @@ def validate_findings(
                 on_progress(f"validating {i}/{len(findings)}: {f.get('vuln_type','?')} @ {f.get('url','?')[:60]}")
             except Exception:
                 pass
-        validate_finding(f, auth_cookies)
+        validate_finding(f, auth_cookies, auth_flow=auth_flow)
         status = f.get("validation_status", "inconclusive")
         counts[status] = counts.get(status, 0) + 1
     return counts

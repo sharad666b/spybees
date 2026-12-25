@@ -16,6 +16,7 @@ Usage:
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 import uuid
@@ -113,6 +114,7 @@ class VaptCampaign:
     report_html: Optional[str] = None    # path
     report_json: Optional[str] = None    # path
     auth_cookies_snapshot: Dict[str, str] = field(default_factory=dict)
+    auth_flow: Optional[Dict[str, Any]] = None
     _stop_event: threading.Event = field(default_factory=threading.Event, compare=False, repr=False)
 
     @property
@@ -277,6 +279,7 @@ def _run_campaign(campaign_id: str, opts: Dict) -> None:
     ffuf_wordlist = opts.get("ffuf_wordlist", "common")
     auth_flow = opts.get("auth_flow")
     campaign.auth_cookies_snapshot = dict(auth_cookies)  # captured again post-handshake below
+    campaign.auth_flow = auth_flow  # stored on campaign so _run_vector can refresh
 
     # ── Auth handshake (optional) ─────────────────────────────────────────
     if auth_flow and auth_flow.get("login_url"):
@@ -408,7 +411,7 @@ def _process_target(
     for vector in ct.plan.sorted_vectors():
         if campaign._stop_event.is_set():
             break
-        _run_vector(ct, vector, auth_cookies, max_iters)
+        _run_vector(ct, vector, auth_cookies, max_iters, campaign.auth_flow)
 
     ct.status = TargetStatus.DONE
     ct.completed_at = time.time()
@@ -421,6 +424,7 @@ def _run_vector(
     vector: AttackVector,
     auth_cookies: Dict,
     max_iters: int,
+    auth_flow: Optional[Dict[str, Any]] = None,
 ) -> None:
     from .agent_loop import create_session, get_session
 
@@ -429,6 +433,47 @@ def _run_vector(
         f"target_url={vector.target_url} | auth_cookies={list(auth_cookies.keys()) if auth_cookies else 'NONE'}"
     )
     t0 = time.time()
+
+    # Sentinel probe + auto-refresh: DVWA's PHPSESSID expires fast once recon
+    # activity has hit the server; re-handshake per vector when stale.
+    auth_cookies = dict(auth_cookies or {})
+    try:
+        from .http_agent import HttpSession, login_handshake
+        from urllib.parse import urlparse
+        probe = HttpSession(timeout=10.0)
+        host = urlparse(vector.target_url).hostname or ""
+        if auth_cookies:
+            for k, v in auth_cookies.items():
+                probe.set_cookie(k, v, domain=host)
+        probe_tx = probe.get(vector.target_url)
+        probe_is_login = (
+            len(probe_tx.redirects) > 0
+            or bool(re.search(r"<input[^>]*type=['\"]?password", probe_tx.response_body or "", re.IGNORECASE))
+        )
+        if probe_is_login and auth_flow:
+            ct.emit("  cookie-probe: stale — re-running handshake")
+            fresh = login_handshake(
+                login_url=auth_flow["login_url"],
+                username=auth_flow.get("username", ""),
+                password=auth_flow.get("password", ""),
+                csrf_field=auth_flow.get("csrf_field"),
+                user_field=auth_flow.get("user_field", "username"),
+                pass_field=auth_flow.get("pass_field", "password"),
+                submit_field=auth_flow.get("submit_field", "Login"),
+                submit_value=auth_flow.get("submit_value", "Login"),
+            )
+            if fresh.get("success"):
+                auth_cookies.update(fresh["cookies"])
+                ct.emit(f"  handshake refreshed — cookies: {list(fresh['cookies'].keys())}")
+            else:
+                ct.emit(f"  handshake refresh FAILED: {fresh.get('reason','')}")
+        else:
+            ct.emit(
+                f"  cookie-probe: status={probe_tx.status_code} redirects={len(probe_tx.redirects)} "
+                f"authenticated={not probe_is_login}"
+            )
+    except Exception as exc:
+        ct.emit(f"  cookie-probe: ERROR {exc}")
 
     vr = VectorResult(
         vector_id=vector.id,
@@ -516,6 +561,7 @@ def _build_and_save_report(campaign: VaptCampaign) -> None:
                 to_validate,
                 auth_cookies=auth_cookies,
                 on_progress=ct.emit,
+                auth_flow=campaign.auth_flow,
             )
             ct.emit(
                 f"validation: confirmed={counts.get('confirmed',0)} "

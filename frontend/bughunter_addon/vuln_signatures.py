@@ -42,9 +42,9 @@ SIGNATURES: Dict[str, Dict] = {
             r"mysql.*version",
             # DVWA / generic "multiple rows extracted" pattern — two or more
             # First name / Surname pairs in the response body confirms UNION-
-            # style data extraction without matching CSRF tokens or any other
-            # 32-char hex strings (which caused false positives on login pages).
-            r"(?:ID:\s*\S+\s+)?First name:\s*\S+\s+Surname:\s*\S+[\s\S]{0,200}First name:\s*\S+\s+Surname:\s*\S+",
+            # style data extraction. Uses [\s\S]{,N} (not \s+) between fields
+            # because DVWA interleaves <br /> tags which are not whitespace.
+            r"First name:[\s\S]{1,50}Surname:[\s\S]{1,500}First name:[\s\S]{1,50}Surname:",
         ],
     },
     "xss": {
@@ -73,7 +73,8 @@ SIGNATURES: Dict[str, Dict] = {
         "name": "Remote Code Execution",
         "error_patterns": [],
         "success_patterns": [
-            r"uid=\d+\([\w]+\)",
+            r"uid=\d+\([\w\-]+\)",       # uid=33(www-data) — \w excludes dash, need \-
+            r"gid=\d+\([\w\-]+\)",       # gid=33(www-data)
             r"root@[\w\-]+",
             r"www-data@",
             r"Linux [\w.\-]+ \d+\.\d+",
