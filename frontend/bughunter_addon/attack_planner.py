@@ -244,6 +244,13 @@ Each vector in the array must have these exact fields:
             f"level — attack the vulnerable endpoint directly.\n"
         )
 
+    # Pull in tech-specific payloads matching detected technologies
+    try:
+        from .payload_library import payloads_as_prompt_section
+        payload_section = payloads_as_prompt_section(profile.technologies, max_entries=10)
+    except Exception:
+        payload_section = ""
+
     chain_note = ""
     if prior_findings:
         chain_lines = ["\nPRIOR CONFIRMED FINDINGS (escalate from these):"]
@@ -256,7 +263,7 @@ Each vector in the array must have these exact fields:
 
     user_prompt = f"""RECON RESULTS:
 {recon_summary}
-{auth_note}{chain_note}
+{auth_note}{chain_note}{payload_section}
 PENTESTER EXPERTISE:
 {plan.skill_context}
 
