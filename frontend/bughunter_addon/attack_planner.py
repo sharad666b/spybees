@@ -211,13 +211,23 @@ IMPORTANT RULES:
 - max 6 vectors, focus on high-value targets
 - Output ONLY valid JSON array, no explanation before or after
 
+OBJECTIVE FIELD REQUIREMENTS (critical — the autonomous agent reads this verbatim):
+- Include the EXACT payload string to send (e.g. ?id=1' UNION SELECT user,password FROM users-- ).
+- target_url must contain the vulnerable parameter with a payload-ready value, e.g.
+  http://host/vulnerabilities/sqli/?id=1&Submit=Submit  (NOT bare /vulnerabilities/sqli/).
+- Give an EXPLICIT success marker the agent must look for in the response
+  (e.g. "if response contains two or more 'First name:' / 'Surname:' pairs, SQLi confirmed").
+- End with: "Call report_finding immediately on first evidence. Do not keep iterating."
+- Do NOT instruct the agent to login, extract CSRF tokens, or set security level
+  (session is pre-authenticated when auth_cookies are present).
+
 Each vector in the array must have these exact fields:
 {
   "title": "Short descriptive title",
   "technique": "sqli|xss|lfi|rce|auth_bypass|idor|misconfig|brute|ssrf|xxe|csrf|redirect",
   "priority": 1,
-  "target_url": "Full URL to attack",
-  "objective": "Detailed instruction for the autonomous agent (3-5 sentences)",
+  "target_url": "Full URL to attack, including payload-ready query string",
+  "objective": "Detailed instruction with: exact payload, success marker, report-now rule (3-5 sentences)",
   "rationale": "Why this attack is likely to work based on recon",
   "max_iterations": 10,
   "auth_required": false

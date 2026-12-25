@@ -112,6 +112,7 @@ class VaptCampaign:
     created_at: float = field(default_factory=time.time)
     report_html: Optional[str] = None    # path
     report_json: Optional[str] = None    # path
+    auth_cookies_snapshot: Dict[str, str] = field(default_factory=dict)
     _stop_event: threading.Event = field(default_factory=threading.Event, compare=False, repr=False)
 
     @property
@@ -275,6 +276,7 @@ def _run_campaign(campaign_id: str, opts: Dict) -> None:
     max_iters = opts.get("max_iterations_per_vector", 10)
     ffuf_wordlist = opts.get("ffuf_wordlist", "common")
     auth_flow = opts.get("auth_flow")
+    campaign.auth_cookies_snapshot = dict(auth_cookies)  # captured again post-handshake below
 
     # ── Auth handshake (optional) ─────────────────────────────────────────
     if auth_flow and auth_flow.get("login_url"):
@@ -296,6 +298,7 @@ def _run_campaign(campaign_id: str, opts: Dict) -> None:
             )
             if handshake.get("success"):
                 auth_cookies.update(handshake["cookies"])
+                campaign.auth_cookies_snapshot = dict(auth_cookies)
                 for ct in campaign.targets:
                     ct.emit(
                         f"auth handshake OK — cookies: {list(handshake['cookies'].keys())} "
@@ -490,6 +493,38 @@ def _run_vector(
 
 
 def _build_and_save_report(campaign: VaptCampaign) -> None:
+    # PoC auto-validation — replay every exploited finding before saving.
+    # Mutate the original finding dicts inside vector_results (NOT the copies
+    # returned by CampaignTarget.all_findings) so the status survives into
+    # the report.
+    try:
+        from .poc_validator import validate_findings
+        auth_cookies = campaign.auth_cookies_snapshot or {}
+        for ct in campaign.targets:
+            to_validate = []
+            for vr in ct.vector_results:
+                for f in vr.findings:
+                    if f.get("exploited"):
+                        to_validate.append(f)
+            if not to_validate:
+                continue
+            ct.emit(
+                f"PoC-validating {len(to_validate)} exploited finding(s) "
+                f"(cookies: {list(auth_cookies.keys())})"
+            )
+            counts = validate_findings(
+                to_validate,
+                auth_cookies=auth_cookies,
+                on_progress=ct.emit,
+            )
+            ct.emit(
+                f"validation: confirmed={counts.get('confirmed',0)} "
+                f"demoted={counts.get('demoted',0)} "
+                f"inconclusive={counts.get('inconclusive',0)}"
+            )
+    except Exception as exc:
+        log.error("[pipeline] PoC validation stage failed: %s", exc)
+
     try:
         from .report_builder import save_report
         reports = save_report(campaign, _cfg.BUGHUNTER_REPORTS_DIR)

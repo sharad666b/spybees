@@ -286,9 +286,19 @@ class AgentLoop:
             for k, v in auth_headers.items():
                 self.http.set_header(k, v)
         if auth_cookies:
+            # Extract target host so cookies carry across redirects
+            try:
+                from urllib.parse import urlparse
+                target_host = urlparse(target).hostname or ""
+            except Exception:
+                target_host = ""
             for k, v in auth_cookies.items():
-                self.http.set_cookie(k, v)
+                self.http.set_cookie(k, v, domain=target_host)
             self._auth_cookie_str = "; ".join(f"{k}={v}" for k, v in auth_cookies.items())
+            log.info(
+                "[agent] session %s init with auth_cookies: %s domain=%r",
+                target[:50], list(auth_cookies.keys()), target_host,
+            )
 
     def run(
         self,
