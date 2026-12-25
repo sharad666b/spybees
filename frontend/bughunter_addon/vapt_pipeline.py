@@ -615,6 +615,27 @@ def _build_and_save_report(campaign: VaptCampaign) -> None:
     except Exception as exc:
         log.error("[pipeline] PoC validation stage failed: %s", exc)
 
+    # FP filter — second-opinion LLM pass over survivors of PoC validation.
+    try:
+        from .fp_filter import filter_findings
+        for ct in campaign.targets:
+            to_filter = []
+            for vr in ct.vector_results:
+                for f in vr.findings:
+                    if f.get("exploited"):
+                        to_filter.append(f)
+            if not to_filter:
+                continue
+            ct.emit(f"FP-filtering {len(to_filter)} finding(s) via LLM second-opinion...")
+            fp_counts = filter_findings(to_filter, on_progress=ct.emit)
+            ct.emit(
+                f"fp-filter: high={fp_counts.get('high',0)} "
+                f"medium={fp_counts.get('medium',0)} "
+                f"low={fp_counts.get('low',0)}"
+            )
+    except Exception as exc:
+        log.error("[pipeline] FP filter stage failed: %s", exc)
+
     try:
         from .report_builder import save_report
         reports = save_report(campaign, _cfg.BUGHUNTER_REPORTS_DIR)
