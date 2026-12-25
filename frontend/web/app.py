@@ -5181,9 +5181,9 @@ def api_campaign_resume(campaign_id):
 
 @app.route('/api/campaign/<campaign_id>/report', methods=['GET'])
 def api_campaign_report(campaign_id):
-    """Download the campaign HTML report."""
+    """Download the campaign report. ?format=html|json|pdf|jira."""
     try:
-        from bughunter_addon import vapt_pipeline, report_builder
+        from bughunter_addon import vapt_pipeline, report_builder, report_exporters
     except ImportError as exc:
         return jsonify({'success': False, 'error': str(exc)}), 500
 
@@ -5191,13 +5191,39 @@ def api_campaign_report(campaign_id):
     if campaign is None:
         return jsonify({'success': False, 'error': 'Campaign not found'}), 404
 
-    fmt = request.args.get('format', 'html')
+    fmt = (request.args.get('format') or 'html').lower()
+    from flask import Response
     if fmt == 'json':
         data = report_builder.build_json_report(campaign)
         return jsonify(data)
+    if fmt == 'jira':
+        data = report_exporters.build_jira_issues(
+            campaign,
+            project_key=request.args.get('project', 'SEC'),
+            include_suspected=request.args.get('include_suspected','0') == '1',
+        )
+        return jsonify(data)
+    if fmt == 'pdf':
+        import tempfile, os
+        with tempfile.NamedTemporaryFile(suffix='.pdf', delete=False) as tmp:
+            pdf_path = report_exporters.build_pdf_report(campaign, tmp.name)
+        if not pdf_path:
+            return jsonify({'success': False, 'error': 'PDF render failed'}), 500
+        with open(pdf_path, 'rb') as fh:
+            data = fh.read()
+        try:
+            os.remove(pdf_path)
+        except Exception:
+            pass
+        return Response(
+            data,
+            mimetype='application/pdf',
+            headers={
+                'Content-Disposition': f'attachment; filename="vapt_{campaign_id[:8]}.pdf"'
+            }
+        )
 
     html = report_builder.build_html_report(campaign)
-    from flask import Response
     return Response(
         html,
         mimetype='text/html',

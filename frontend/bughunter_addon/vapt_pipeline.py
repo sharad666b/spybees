@@ -128,6 +128,8 @@ class VaptCampaign:
     created_at: float = field(default_factory=time.time)
     report_html: Optional[str] = None    # path
     report_json: Optional[str] = None    # path
+    report_pdf:  Optional[str] = None    # path (optional)
+    report_jira: Optional[str] = None    # path to jira-ready JSON
     auth_cookies_snapshot: Dict[str, str] = field(default_factory=dict)
     auth_flow: Optional[Dict[str, Any]] = None
     executive_summary: str = ""
@@ -784,3 +786,14 @@ def _build_and_save_report(campaign: VaptCampaign) -> None:
         log.info("[pipeline] report saved: %s", campaign.report_html)
     except Exception as exc:
         log.error("[pipeline] report save failed: %s", exc)
+
+    # Extra formats — PDF + Jira-ready JSON. Non-fatal if either fails.
+    try:
+        from .report_exporters import save_extra_formats
+        extras = save_extra_formats(campaign, _cfg.BUGHUNTER_REPORTS_DIR)
+        campaign.report_pdf  = extras.get("pdf", "")
+        campaign.report_jira = extras.get("jira", "")
+        log.info("[pipeline] extras saved — pdf: %s jira: %s",
+                 campaign.report_pdf, campaign.report_jira)
+    except Exception as exc:
+        log.error("[pipeline] extras save failed: %s", exc)
