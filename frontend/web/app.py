@@ -82,7 +82,6 @@ from core import utils
 import auth
 
 app = Flask(__name__)
-
 # ── Security hardening ────────────────────────────────────────────────────────
 _secret_key = os.environ.get('FLASK_SECRET_KEY', '')
 if not _secret_key or _secret_key in ('change-me-in-production', 'change-me-to-a-random-64-char-string'):

@@ -788,6 +788,8 @@ def _template_context():
 # Public entry point
 # ---------------------------------------------------------------------------
 def init_auth(app):
+    # Applies only when "Remember me" was checked at login (session.permanent=True);
+    # an unchecked login uses a plain session cookie that expires when the browser closes.
     app.config.setdefault('PERMANENT_SESSION_LIFETIME', timedelta(days=30))
     app.config.setdefault('SESSION_COOKIE_HTTPONLY', True)
     app.config.setdefault('SESSION_COOKIE_SAMESITE', 'Lax')

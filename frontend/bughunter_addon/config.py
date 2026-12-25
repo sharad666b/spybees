@@ -101,6 +101,7 @@ def current_llm_provider() -> str:
     return "ollama"
 
 
+
 # Back-compat aliases — any code that imports LLM_BASE_URL / LLM_MODEL still
 # works, but should ideally call current_llm_url() / current_llm_model().
 LLM_BASE_URL = _DEFAULT_LLM_URL
