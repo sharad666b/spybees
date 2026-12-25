@@ -542,12 +542,44 @@ def _process_target(
     ct.emit(f"plan: {len(ct.plan.vectors)} vectors — "
             f"{', '.join(v.technique for v in ct.plan.sorted_vectors())}")
 
-    # ── Attack ────────────────────────────────────────────────────────────
+    # ── Attack (first round) ──────────────────────────────────────────────
     ct.status = TargetStatus.ATTACKING
     for vector in ct.plan.sorted_vectors():
         if campaign._stop_event.is_set():
             break
         _run_vector(ct, vector, auth_cookies, max_iters, campaign.auth_flow)
+
+    # ── Chain attacks (second round, only if we have exploited findings) ──
+    try:
+        exploited_findings = [
+            f for f in ct.all_findings if f.get("exploited")
+        ]
+        if exploited_findings and not campaign._stop_event.is_set():
+            ct.emit(
+                f"planning chain attacks from {len(exploited_findings)} prior finding(s)..."
+            )
+            chain_plan = plan_attacks(
+                ct.profile,
+                on_progress=ct.emit,
+                max_vectors=min(3, max_vectors),  # keep chain scope tight
+                auth_cookies=auth_cookies,
+                prior_findings=exploited_findings,
+            )
+            if chain_plan.vectors:
+                ct.emit(
+                    f"chain plan: {len(chain_plan.vectors)} vectors — "
+                    f"{', '.join(v.technique for v in chain_plan.sorted_vectors())}"
+                )
+                # Mark each vector so the report can flag them as chain attacks
+                for cv in chain_plan.vectors:
+                    cv.title = f"[CHAIN] {cv.title}"
+                    ct.plan.vectors.append(cv)  # extend plan for later serialisation
+                for vector in chain_plan.sorted_vectors():
+                    if campaign._stop_event.is_set():
+                        break
+                    _run_vector(ct, vector, auth_cookies, max_iters, campaign.auth_flow)
+    except Exception as exc:
+        ct.emit(f"chain attack phase failed: {exc}")
 
     ct.status = TargetStatus.DONE
     ct.completed_at = time.time()

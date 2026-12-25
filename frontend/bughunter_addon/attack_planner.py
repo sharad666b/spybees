@@ -175,12 +175,14 @@ def plan_attacks(
     on_progress: Optional[Callable[[str], None]] = None,
     max_vectors: int = 6,
     auth_cookies: Optional[Dict[str, str]] = None,
+    prior_findings: Optional[List[Dict]] = None,
 ) -> AttackPlan:
     """Use LLM to generate a prioritised AttackPlan from recon results.
 
     The LLM receives:
     - Full TargetProfile summary (ports, techs, nuclei findings, paths)
     - Relevant skill markdown (expert pentester context)
+    - Optional prior_findings (for second-round chain-attack planning)
 
     Returns an AttackPlan with up to max_vectors prioritised AttackVectors.
     """
@@ -242,17 +244,36 @@ Each vector in the array must have these exact fields:
             f"level — attack the vulnerable endpoint directly.\n"
         )
 
+    chain_note = ""
+    if prior_findings:
+        chain_lines = ["\nPRIOR CONFIRMED FINDINGS (escalate from these):"]
+        for pf in prior_findings[:6]:
+            chain_lines.append(
+                f"  - [{pf.get('severity','?')}] {pf.get('vuln_type','?')} at "
+                f"{pf.get('url','?')} — evidence: {str(pf.get('evidence',''))[:200]}"
+            )
+        chain_note = "\n".join(chain_lines) + "\n"
+
     user_prompt = f"""RECON RESULTS:
 {recon_summary}
-{auth_note}
+{auth_note}{chain_note}
 PENTESTER EXPERTISE:
 {plan.skill_context}
 
 TARGET: {profile.target}
 
-Based on the recon data above, generate a JSON array of up to {max_vectors} attack vectors.
-Prioritise by: (1) confirmed nuclei findings first, (2) attack surface from discovered paths,
-(3) inferred tech-stack vulnerabilities.
+{'''You are planning CHAIN/ESCALATION attacks — the agent already confirmed the findings above.
+Generate vectors that USE those findings as stepping stones:
+  - SQLi dump → extract admin password hash → pivot to admin login + admin-only endpoints
+  - LFI → read /etc/passwd + /proc/self/environ → chain to RCE via log poisoning or session file
+  - IDOR → enumerate admin IDs → access admin dashboard
+  - Auth bypass → test for admin panel, config endpoints, debug consoles
+Each chain vector must explicitly reference the prior finding in its objective.'''
+if prior_findings else
+f'''Based on the recon data above, generate a JSON array of up to {max_vectors} attack vectors.
+Prioritise by: (1) confirmed nuclei findings first, (2) matched CVEs from recon (use their
+exploit_hint field verbatim in objective), (3) attack surface from discovered paths,
+(4) inferred tech-stack vulnerabilities.'''}
 
 Each objective field must tell the autonomous agent EXACTLY what to test, which tool to use,
 and what success looks like. Be specific: include parameter names, paths, payloads to try.
